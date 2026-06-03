@@ -20,6 +20,7 @@ import AllowedEmailsPage from "./pages/AllowedEmailsPage";
 import WFHPage from "./pages/WFHPage";
 import AdminWFHPage from "./pages/AdminWFHPage";
 import AdminLeavePage from "./pages/AdminLeavePage";
+import WeekendWorkPage from "./pages/WeekendWorkPage";
 import AnniversariesPage from "./pages/AnniversariesPage";
 
 function PrivateRoute({ children }) {
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="wfh" element={<WFHPage />} />
           <Route path="admin-wfh" element={<AdminWFHPage />} />
           <Route path="admin-leaves" element={<AdminLeavePage />} />
+          <Route path="weekend-work" element={<WeekendWorkPage />} />
           <Route path="anniversaries" element={<AnniversariesPage />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>

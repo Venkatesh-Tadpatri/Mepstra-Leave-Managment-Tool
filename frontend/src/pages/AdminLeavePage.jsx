@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import UserAvatar from "../components/common/UserAvatar";
 import {
   MdEventNote, MdPeople, MdCalendarMonth, MdBarChart, MdClose, MdArrowForward,
-  MdAdminPanelSettings, MdGroup
+  MdAdminPanelSettings, MdGroup, MdPrint
 } from "react-icons/md";
 
 const TEAM_ROLES = ["manager", "team_lead"];
@@ -231,6 +231,130 @@ export default function AdminLeavePage() {
 
   const activeFilters = [deptFilter, roleFilter, buFilter].filter(Boolean).length;
 
+  function printReport() {
+    const periodLabel = month === 0 ? `Year ${year}` : `${MONTH_FULL[month - 1]} ${year}`;
+    const generatedOn = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const logoUrl     = `${window.location.origin}/mepstra-logo.png`;
+
+    const LEAVE_COLORS = {
+      casual: "#2563eb", sick: "#dc2626", optional: "#16a34a",
+      special: "#7c3aed", lop: "#6b7280",
+    };
+
+    // Group employees by department
+    const deptMap = {};
+    filteredEmployees.forEach((emp) => {
+      const dept = emp.department || "No Department";
+      if (!deptMap[dept]) deptMap[dept] = [];
+      deptMap[dept].push(emp);
+    });
+
+    const TH = (txt) =>
+      `<th style="padding:7px 10px;border:1px solid #d1fae5;text-align:left;white-space:nowrap">${txt}</th>`;
+
+    const deptSections = Object.entries(deptMap).map(([dept, emps]) => {
+      const deptTotal = emps.reduce((s, e) => s + e.count, 0);
+      let rowNum = 0;
+      const tableRows = emps.flatMap((emp, ei) => {
+        const bg = ei % 2 === 0 ? "#fff" : "#f0fdf4";
+        return emp.leaves.map((l, li) => {
+          rowNum++;
+          const color   = LEAVE_COLORS[l.leave_type?.toLowerCase()] || "#6b7280";
+          const dateStr = l.end_date && l.end_date !== l.start_date
+            ? `${fmtDate(l.start_date)} → ${fmtDate(l.end_date)}`
+            : fmtDate(l.start_date);
+          const isFirst = li === 0;
+          const rs = emp.leaves.length;
+          const mergedCells = isFirst ? `
+            <td rowspan="${rs}" style="padding:6px 10px;border:1px solid #e5e7eb;font-weight:700;vertical-align:middle;background:${bg}">${emp.employee_name}</td>
+            <td rowspan="${rs}" style="padding:6px 10px;border:1px solid #e5e7eb;font-size:11px;color:#6b7280;vertical-align:middle;background:${bg}">${ROLE_LABELS[emp.role] || emp.role}</td>
+          ` : "";
+          return `<tr style="background:${bg}">
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;text-align:center">${rowNum}</td>
+            ${mergedCells}
+            <td style="padding:6px 10px;border:1px solid #e5e7eb">
+              <span style="background:${color}22;color:${color};padding:2px 8px;border-radius:10px;font-weight:700;font-size:11px">
+                ${l.leave_type ? l.leave_type.charAt(0).toUpperCase() + l.leave_type.slice(1) : "—"}
+              </span>
+            </td>
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;white-space:nowrap">${dateStr}</td>
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;text-align:center;font-weight:700">${l.days}</td>
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;color:#6b7280;font-size:11px">${l.reason || "—"}</td>
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;font-size:11px;white-space:nowrap">${l.applied_on || "—"}</td>
+            <td style="padding:6px 10px;border:1px solid #e5e7eb;font-size:11px;white-space:nowrap">${l.approved_by || "—"}</td>
+          </tr>`;
+        });
+      }).join("");
+
+      return `
+        <div style="margin-bottom:20px">
+          <div style="background:#059669;color:#fff;padding:9px 14px;display:flex;justify-content:space-between;align-items:center;border-radius:4px 4px 0 0">
+            <span style="font-size:14px;font-weight:700;letter-spacing:0.5px">${dept.toUpperCase()}</span>
+            <span style="font-size:13px;font-weight:700;opacity:0.9">${emps.length} employee(s) &nbsp;|&nbsp; ${deptTotal} day(s)</span>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:12px">
+            <thead>
+              <tr style="background:#d1fae5;color:#065f46">
+                ${TH("#")}${TH("Employee")}${TH("Role")}${TH("Leave Type")}${TH("Date(s)")}${TH("Days")}${TH("Reason")}${TH("Applied On")}${TH("Approved By")}
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>`;
+    }).join("");
+
+    const totalEmps = filteredEmployees.length;
+    const safeTitle = `Leave_Report_${periodLabel.replace(/ /g, "_")}`;
+    const html = `<!DOCTYPE html><html><head>
+      <title>${safeTitle}</title>
+      <style>
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; color: #111; margin: 0; padding: 16px; font-size: 12px; }
+        @page { margin: 0; size: A4 landscape; }
+        @media print {
+          body { padding: 12mm 14mm; font-size: 10px; }
+          .no-print { display: none !important; }
+          tr { page-break-inside: avoid; }
+          td, th { white-space: normal !important; word-break: break-word; font-size: 10px; }
+          table { table-layout: fixed; width: 100%; }
+        }
+      </style>
+    </head><body>
+      <!-- Company Header -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:14px;margin-bottom:6px;border-bottom:3px solid #059669">
+        <div style="display:flex;align-items:center;gap:12px">
+          <img src="${logoUrl}" alt="MEPstra" style="height:48px;object-fit:contain" onerror="this.style.display='none'"/>
+          <div>
+            <div style="font-size:20px;font-weight:900;color:#059669;letter-spacing:1px">MEPstra</div>
+            <div style="font-size:10px;color:#6b7280;letter-spacing:2px;text-transform:uppercase">Leave Management Portal</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:18px;font-weight:800;color:#111">Leave Report</div>
+          <div style="font-size:12px;color:#6b7280;margin-top:2px">${periodLabel}</div>
+          <div style="font-size:11px;color:#9ca3af;margin-top:2px">Generated: ${generatedOn}</div>
+        </div>
+      </div>
+
+      <!-- Summary bar -->
+      <div style="display:flex;gap:24px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:10px 16px;margin-bottom:20px;font-size:12px">
+        <span><b>Period:</b> ${periodLabel}</span>
+        <span><b>Department:</b> ${deptFilter || "All Departments"}</span>
+        <span><b>Employees:</b> ${totalEmps}</span>
+      </div>
+
+      ${deptSections || '<p style="color:#6b7280;text-align:center;padding:32px">No leave records for selected period.</p>'}
+      <p class="no-print" style="margin-top:16px;padding:10px 14px;background:#fef9c3;border:1px solid #fde68a;border-radius:6px;font-size:11px;color:#92400e">
+        💡 <b>To hide date/title/URL from the printout:</b> In the print dialog → click <b>More settings</b> → uncheck <b>Headers and footers</b>
+      </p>
+      <script>window.addEventListener('load', function(){ setTimeout(function(){ window.print(); }, 600); });</script>
+    </body></html>`;
+
+    const w = window.open("", "_blank");
+    w.document.write(html);
+    w.document.close();
+  }
+
   return (
     <motion.div initial="hidden" animate="show" variants={stagger} className="space-y-5">
       {/* Header */}
@@ -305,6 +429,16 @@ export default function AdminLeavePage() {
               className="col-span-2 sm:col-span-1 px-3 py-2 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition-colors"
             >
               Clear Filters ({activeFilters})
+            </button>
+          )}
+          {!isTeamScope && (
+            <button
+              onClick={printReport}
+              disabled={loading || filteredEmployees.length === 0}
+              className="col-span-2 sm:col-span-1 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <MdPrint className="text-sm" />
+              Print Report
             </button>
           )}
         </div>

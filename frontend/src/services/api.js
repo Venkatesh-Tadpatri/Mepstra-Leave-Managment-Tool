@@ -99,6 +99,7 @@ export const getMyBalance                  = (year) => API.get("/leaves/balance"
 export const getMySpecialCredits           = (year) => API.get("/leaves/special-credits", { params: { year } });
 export const getUserBalance                = (userId, year) => API.get(`/leaves/balance/${userId}`, { params: { year } });
 export const getLeaveReport               = (year) => API.get("/leaves/report", { params: { year } });
+export const getWeekendWorkReport         = (year) => API.get("/leaves/weekend-work-report", { params: { year } });
 
 // ---- Holidays ------------------------------------------------------
 export const HOLIDAYS_API                  = `${BASE_URL}/holidays`;

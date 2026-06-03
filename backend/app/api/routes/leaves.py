@@ -1,12 +1,12 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, extract
 from typing import List, Optional
 from datetime import date, datetime
 from app.db.database import get_db
 from app.api.deps import get_current_user
 from app.schemas.schemas import LeaveRequestCreate, LeaveRequestResponse, LeaveRequestUpdate, LeaveBalanceResponse
-from app.models.models import LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, User, UserRole, SpecialLeaveCredit
+from app.models.models import LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, User, UserRole, SpecialLeaveCredit, Holiday
 from app.services.leave_service import create_leave_request, get_or_create_balance, deduct_leave, restore_leave
 from app.services.email_service import send_leave_request_email, send_leave_status_email, send_admin_approved_manager_notification, send_hr_leave_notification_email
 
@@ -59,25 +59,14 @@ def apply_leave(data: LeaveRequestCreate, background_tasks: BackgroundTasks,
                 leave.reason, approver.email, approver.full_name, leave.id
             )
 
-    # Always notify HR in background
-    if current_user.hr_id:
-        hr = db.query(User).filter(User.id == current_user.hr_id).first()
-        if hr:
-            background_tasks.add_task(
-                send_leave_request_email,
-                current_user.full_name, leave.leave_type.value,
-                leave.start_date, leave.end_date, leave.total_days,
-                leave.reason, hr.email, hr.full_name, leave.id
-            )
-    else:
-        hr_users = db.query(User).filter(User.role == UserRole.HR, User.is_active == True).all()
-        for hr in hr_users:
-            background_tasks.add_task(
-                send_leave_request_email,
-                current_user.full_name, leave.leave_type.value,
-                leave.start_date, leave.end_date, leave.total_days,
-                leave.reason, hr.email, hr.full_name, leave.id
-            )
+    # Notify all active HR users (skip if the applicant is HR themselves)
+    for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != current_user.id).all():
+        background_tasks.add_task(
+            send_leave_request_email,
+            current_user.full_name, leave.leave_type.value,
+            leave.start_date, leave.end_date, leave.total_days,
+            leave.reason, hr.email, hr.full_name, leave.id
+        )
 
     db.refresh(leave)
     return leave
@@ -267,12 +256,94 @@ def leave_report(
             "leave_type": r.leave_type.value if r.leave_type else "—",
             "reason": r.reason or "",
             "approved_by": approved_by,
+            "applied_on": r.created_at.strftime("%d/%m/%Y %I:%M %p") if r.created_at else "—",
         })
 
     return {
         "year": y,
         "total": sum(r.total_days for r in reqs),
         "monthly": [{"month": m, "count": monthly[m]} for m in range(1, 13)],
+        "employees": list(emp_map.values()),
+    }
+
+
+@router.get("/weekend-work-report")
+def weekend_work_report(
+    year: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """All roles: employees/managers/HR see weekend work records scoped to their access."""
+    allowed = [UserRole.ADMIN, UserRole.MAIN_MANAGER, UserRole.HR, UserRole.MANAGER, UserRole.TEAM_LEAD, UserRole.EMPLOYEE]
+    if current_user.role not in allowed:
+        raise HTTPException(403, "Not authorized")
+
+    y = year or date.today().year
+
+    q = db.query(LeaveRequest).filter(
+        LeaveRequest.leave_type == LeaveType.SPECIAL,
+        LeaveRequest.status == LeaveStatus.APPROVED,
+        LeaveRequest.start_date.between(date(y, 1, 1), date(y, 12, 31)),
+    )
+    if current_user.role == UserRole.EMPLOYEE:
+        q = q.filter(LeaveRequest.user_id == current_user.id)
+    elif current_user.role == UserRole.MANAGER:
+        assigned_ids = [u.id for u in db.query(User).filter(
+            User.manager_id == current_user.id, User.is_active == True).all()]
+        q = q.filter(LeaveRequest.user_id.in_(assigned_ids))
+    elif current_user.role == UserRole.TEAM_LEAD:
+        dept_ids = [u.id for u in db.query(User).filter(
+            User.department_id == current_user.department_id,
+            User.is_active == True,
+            User.role.in_([UserRole.EMPLOYEE, UserRole.TEAM_LEAD])
+        ).all()]
+        q = q.filter(LeaveRequest.user_id.in_(dept_ids))
+
+    reqs = q.order_by(LeaveRequest.start_date.asc()).all()
+
+    holidays = {h.date: h.name for h in db.query(Holiday).filter(
+        extract("year", Holiday.date) == y
+    ).all()}
+
+    emp_map: dict = {}
+    for r in reqs:
+        uid = r.user_id
+        if uid not in emp_map:
+            u = r.user
+            emp_map[uid] = {
+                "employee_name": u.full_name if u else "—",
+                "profile_image": u.profile_image if u else None,
+                "department": u.department.name if u and u.department else "—",
+                "role": u.role.value if u and u.role else "—",
+                "count": 0.0,
+                "records": [],
+            }
+        emp_map[uid]["count"] += r.total_days
+        work_date = r.start_date
+        if work_date in holidays:
+            day_type = f"Holiday — {holidays[work_date]}"
+        else:
+            day_type = work_date.strftime("%A")
+        reason = r.reason or ""
+        if reason.lower().startswith("weekend work request:"):
+            reason = reason[len("weekend work request:"):].strip()
+        approved_by = "—"
+        if r.main_manager and r.main_manager_action == "approve":
+            approved_by = r.main_manager.full_name
+        elif r.manager and r.manager_action == "approve":
+            approved_by = r.manager.full_name
+        emp_map[uid]["records"].append({
+            "date": str(work_date),
+            "day": day_type,
+            "reason": reason,
+            "approved_by": approved_by,
+            "days": r.total_days,
+        })
+
+    return {
+        "year": y,
+        "total_employees": len(emp_map),
+        "total_days": sum(r.total_days for r in reqs),
         "employees": list(emp_map.values()),
     }
 
@@ -326,23 +397,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                 leave.leave_type.value, leave.start_date, leave.end_date,
                 leave.total_days, "revoked", data.comment or "", leave.reason
             )
-            if employee.hr_id:
-                hr = db.query(User).filter(User.id == employee.hr_id).first()
-                if hr:
-                    background_tasks.add_task(
-                        send_hr_leave_notification_email,
-                        hr.email, hr.full_name, employee.full_name,
-                        leave.leave_type.value, leave.start_date, leave.end_date,
-                        leave.total_days, "revoked", data.comment or "", leave.reason
-                    )
-            else:
-                for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True).all():
-                    background_tasks.add_task(
-                        send_hr_leave_notification_email,
-                        hr.email, hr.full_name, employee.full_name,
-                        leave.leave_type.value, leave.start_date, leave.end_date,
-                        leave.total_days, "revoked", data.comment or "", leave.reason
-                    )
+            for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                background_tasks.add_task(
+                    send_hr_leave_notification_email,
+                    hr.email, hr.full_name, employee.full_name,
+                    leave.leave_type.value, leave.start_date, leave.end_date,
+                    leave.total_days, "revoked", data.comment or "", leave.reason
+                )
         else:
             if leave.status != LeaveStatus.PENDING:
                 raise HTTPException(400, "Leave is not pending")
@@ -360,23 +421,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                     leave.leave_type.value, leave.start_date, leave.end_date,
                     leave.total_days, "approved", data.comment or "", leave.reason
                 )
-                if employee.hr_id:
-                    hr = db.query(User).filter(User.id == employee.hr_id).first()
-                    if hr:
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "approved", data.comment or "", leave.reason
-                        )
-                else:
-                    for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True).all():
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "approved", data.comment or "", leave.reason
-                        )
+                for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                    background_tasks.add_task(
+                        send_hr_leave_notification_email,
+                        hr.email, hr.full_name, employee.full_name,
+                        leave.leave_type.value, leave.start_date, leave.end_date,
+                        leave.total_days, "approved", data.comment or "", leave.reason
+                    )
             else:
                 leave.status = LeaveStatus.REJECTED
                 background_tasks.add_task(
@@ -385,23 +436,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                     leave.leave_type.value, leave.start_date, leave.end_date,
                     leave.total_days, "rejected", data.comment or "", leave.reason
                 )
-                if employee.hr_id:
-                    hr = db.query(User).filter(User.id == employee.hr_id).first()
-                    if hr:
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "rejected", data.comment or "", leave.reason
-                        )
-                else:
-                    for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True).all():
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "rejected", data.comment or "", leave.reason
-                        )
+                for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                    background_tasks.add_task(
+                        send_hr_leave_notification_email,
+                        hr.email, hr.full_name, employee.full_name,
+                        leave.leave_type.value, leave.start_date, leave.end_date,
+                        leave.total_days, "rejected", data.comment or "", leave.reason
+                    )
         leave.manager_comment = data.comment
         leave.manager_action = data.action
         leave.manager_action_at = datetime.utcnow()
@@ -425,15 +466,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                 leave.leave_type.value, leave.start_date, leave.end_date,
                 leave.total_days, "revoked", data.comment or "", leave.reason
             )
-            if employee.hr_id:
-                hr = db.query(User).filter(User.id == employee.hr_id).first()
-                if hr:
-                    background_tasks.add_task(
-                        send_hr_leave_notification_email,
-                        hr.email, hr.full_name, employee.full_name,
-                        leave.leave_type.value, leave.start_date, leave.end_date,
-                        leave.total_days, "revoked", data.comment or "", leave.reason
-                    )
+            for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                background_tasks.add_task(
+                    send_hr_leave_notification_email,
+                    hr.email, hr.full_name, employee.full_name,
+                    leave.leave_type.value, leave.start_date, leave.end_date,
+                    leave.total_days, "revoked", data.comment or "", leave.reason
+                )
         else:
             if leave.status != LeaveStatus.PENDING:
                 raise HTTPException(400, "Leave cannot be actioned at this stage")
@@ -451,24 +490,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                     leave.leave_type.value, leave.start_date, leave.end_date,
                     leave.total_days, "approved", data.comment or "", leave.reason
                 )
-                if employee.hr_id:
-                    hr = db.query(User).filter(User.id == employee.hr_id).first()
-                    if hr:
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "approved", data.comment or "", leave.reason
-                        )
-                else:
-                    hr_users = db.query(User).filter(User.role == UserRole.HR, User.is_active == True).all()
-                    for hr in hr_users:
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "approved", data.comment or "", leave.reason
-                        )
+                for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                    background_tasks.add_task(
+                        send_hr_leave_notification_email,
+                        hr.email, hr.full_name, employee.full_name,
+                        leave.leave_type.value, leave.start_date, leave.end_date,
+                        leave.total_days, "approved", data.comment or "", leave.reason
+                    )
                 if leave.manager_id and leave.manager_id != current_user.id:
                     assigned_mgr = db.query(User).filter(User.id == leave.manager_id).first()
                     if assigned_mgr and assigned_mgr.role not in [UserRole.ADMIN, UserRole.MAIN_MANAGER]:
@@ -487,15 +515,13 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                     leave.leave_type.value, leave.start_date, leave.end_date,
                     leave.total_days, "rejected", data.comment or "", leave.reason
                 )
-                if employee.hr_id:
-                    hr = db.query(User).filter(User.id == employee.hr_id).first()
-                    if hr:
-                        background_tasks.add_task(
-                            send_hr_leave_notification_email,
-                            hr.email, hr.full_name, employee.full_name,
-                            leave.leave_type.value, leave.start_date, leave.end_date,
-                            leave.total_days, "rejected", data.comment or "", leave.reason
-                        )
+                for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
+                    background_tasks.add_task(
+                        send_hr_leave_notification_email,
+                        hr.email, hr.full_name, employee.full_name,
+                        leave.leave_type.value, leave.start_date, leave.end_date,
+                        leave.total_days, "rejected", data.comment or "", leave.reason
+                    )
         leave.main_manager_id = current_user.id
         leave.main_manager_comment = data.comment
         leave.main_manager_action = data.action
