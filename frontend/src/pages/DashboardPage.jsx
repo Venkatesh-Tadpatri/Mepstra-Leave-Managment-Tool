@@ -206,15 +206,18 @@ export default function DashboardPage() {
   const [leaveFilter, setLeaveFilter] = useState({ status: "", leave_type: "", year: new Date().getFullYear() });
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
-  const isAdmin = ["admin", "main_manager", "hr", "manager", "team_lead"].includes(user?.role);
-  const isStrictAdmin = user?.role === "admin";
+  // Admin employees who have a manager (report to main admin) get employee-level dashboard.
+  // Deepak Dixit (main admin, no manager_id) keeps full admin dashboard.
+  const isLimitedAdmin = user?.role === "admin" && !!user?.manager_id;
+  const isAdmin = !isLimitedAdmin && ["admin", "main_manager", "hr", "manager", "team_lead"].includes(user?.role);
+  const isStrictAdmin = user?.role === "admin" && !isLimitedAdmin;
   const isHR = user?.role === "hr";
   const isManager = ["manager", "team_lead"].includes(user?.role);
-  const showLeaveTable = user?.role === "employee";
+  const showLeaveTable = user?.role === "employee" || isLimitedAdmin;
   const showScheduleSection = isStrictAdmin || isManager || isHR;
   const showDeptFilter = isStrictAdmin || isHR;
-  const canExportReport = ["admin", "hr"].includes(user?.role);
-  const showBUFilter = ["admin", "main_manager", "hr"].includes(user?.role);
+  const canExportReport = !isLimitedAdmin && ["admin", "hr"].includes(user?.role);
+  const showBUFilter = !isLimitedAdmin && ["admin", "main_manager", "hr"].includes(user?.role);
   const [buFilter, setBuFilter] = useState("");
 
   useEffect(() => {

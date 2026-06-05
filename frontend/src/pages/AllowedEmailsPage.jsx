@@ -17,7 +17,8 @@ const ROLE_OPTIONS = [
   { value: "employee",   label: "Employee" },
   { value: "team_lead",  label: "Team Lead" },
   { value: "manager",    label: "Manager" },
-  { value: "hr",         label: "HR / Admin" },
+  { value: "hr",         label: "HR" },
+  { value: "admin",      label: "Admin" },
   { value: "main_manager", label: "Main Manager" },
 ];
 

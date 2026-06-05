@@ -64,10 +64,11 @@ def list_users(role: Optional[str] = None, department_id: Optional[int] = None,
     q = db.query(User)
 
     # Role-based visibility:
-    # - Admin/HR/Main Manager: can see all users
+    # - Main admin (ADMIN with no manager) / HR / Main Manager: can see all users
     # - Manager: only employees/team leads assigned to this manager
     # - Team Lead: only employees assigned to this team lead
-    # - Employee: only self
+    # - Employee / limited admin (ADMIN with manager): only self
+    is_limited_admin = current_user.role == UserRole.ADMIN and current_user.manager_id is not None
     if current_user.role == UserRole.MANAGER:
         q = q.filter(
             User.role.in_([UserRole.EMPLOYEE, UserRole.TEAM_LEAD]),
@@ -75,7 +76,7 @@ def list_users(role: Optional[str] = None, department_id: Optional[int] = None,
         )
     elif current_user.role == UserRole.TEAM_LEAD:
         q = q.filter(User.department_id == current_user.department_id)
-    elif current_user.role == UserRole.EMPLOYEE:
+    elif current_user.role == UserRole.EMPLOYEE or is_limited_admin:
         q = q.filter(User.id == current_user.id)
 
     if role:
@@ -94,7 +95,12 @@ def list_managers(db: Session = Depends(get_db)):
 
 @router.get("/admin", response_model=UserSummary)
 def get_admin_user(db: Session = Depends(get_db)):
-    admin = db.query(User).filter(User.role == UserRole.ADMIN, User.is_active == True).first()
+    # Always return the main admin (ADMIN with no manager = Deepak Dixit)
+    admin = db.query(User).filter(
+        User.role == UserRole.ADMIN,
+        User.is_active == True,
+        User.manager_id == None,
+    ).first()
     if not admin:
         raise HTTPException(404, "Admin user not found")
     return admin
@@ -107,6 +113,8 @@ def get_employee_directory(
 ):
     """HR/Admin only: all active employees grouped by department for the printable directory."""
     if current_user.role not in (UserRole.HR, UserRole.ADMIN, UserRole.MAIN_MANAGER):
+        raise HTTPException(403, "HR/Admin access only")
+    if current_user.role == UserRole.ADMIN and current_user.manager_id is not None:
         raise HTTPException(403, "HR/Admin access only")
 
     today = date.today()

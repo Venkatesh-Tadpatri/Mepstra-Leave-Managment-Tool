@@ -29,7 +29,10 @@ const navItems = [
 export default function Sidebar({ isMobile }) {
   const { sidebarOpen } = useSelector((s) => s.ui);
   const { user } = useSelector((s) => s.auth);
-  const role = user?.role || "employee";
+  // Admin employees (has manager = reports to main admin) get employee-level features only.
+  // Deepak Dixit (main admin, no manager) keeps full admin access.
+  const isLimitedAdmin = user?.role === "admin" && !!user?.manager_id;
+  const role = isLimitedAdmin ? "employee" : (user?.role || "employee");
 
   const visible = navItems.filter(
     (item) => item.roles.includes("all") || item.roles.includes(role)

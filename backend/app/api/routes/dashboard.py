@@ -308,6 +308,8 @@ def employee_leave_report(
 ):
     if current_user.role not in [UserRole.ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Not authorized")
+    if current_user.role == UserRole.ADMIN and current_user.manager_id is not None:
+        raise HTTPException(status_code=403, detail="Not authorized")
 
     y = year or date.today().year
     rows = (

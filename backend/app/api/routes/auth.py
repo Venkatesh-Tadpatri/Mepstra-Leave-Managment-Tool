@@ -228,13 +228,19 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
         if data.business_unit and department.business_unit != data.business_unit:
             raise HTTPException(status_code=400, detail="Selected department does not belong to the chosen business unit")
 
-    # If registering as manager, assign Admin as reporting manager by default.
+    # Manager, HR, and Admin-dept employees all report to the main admin (Deepak Dixit).
+    # The main admin is the ADMIN user with no manager (manager_id IS NULL).
     assigned_manager_id = data.manager_id
-    if data.role == UserRole.MANAGER:
-        admin_user = db.query(User).filter(User.role == UserRole.ADMIN, User.is_active == True).first()
-        if not admin_user:
+    if data.role in [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN]:
+        main_admin = db.query(User).filter(
+            User.role == UserRole.ADMIN,
+            User.is_active == True,
+            User.manager_id == None,
+        ).first()
+        if not main_admin and data.role == UserRole.MANAGER:
             raise HTTPException(status_code=400, detail="No active admin user available for manager assignment")
-        assigned_manager_id = admin_user.id
+        if main_admin:
+            assigned_manager_id = main_admin.id
 
     user = User(
         email=email,
