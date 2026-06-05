@@ -41,7 +41,8 @@ const ROLES = [
   { value: "employee",  label: "Employee",  icon: "👤" },
   { value: "team_lead", label: "Team Lead", icon: "👥" },
   { value: "manager",   label: "Manager",   icon: "🏆" },
-  { value: "hr",        label: "HR/Admin",  icon: "🎯" },
+  { value: "hr",        label: "HR",        icon: "🎯" },
+  { value: "admin",     label: "Admin",     icon: "🛡️" },
 ];
 
 const BUSINESS_UNITS = [
@@ -50,7 +51,7 @@ const BUSINESS_UNITS = [
 ];
 
 const STEPS = ["Employment", "Account", "Verify OTP", "Personal", "Confirm"];
-const MANAGER_ROLES = ["manager", "hr"]; // team_lead reports to a manager, not auto-assigned to admin
+const MANAGER_ROLES = ["manager", "hr", "admin"]; // these roles auto-report to main admin (Deepak Dixit)
 
 const GENDERS = [
   { value: "male",   label: "Male",   symbol: "♂", color: "from-blue-500 to-blue-600",   ring: "ring-blue-400",   bg: "bg-blue-50",   text: "text-blue-700"   },

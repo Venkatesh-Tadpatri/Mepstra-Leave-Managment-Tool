@@ -17,8 +17,13 @@
     },
     {
       "business_unit": "MEPSTRA_POWER_SOLUTIONS",
-      "name": "HR/Admin",
-      "description": "HR and Administration team"
+      "name": "HR",
+      "description": "Human Resources team"
+    },
+    {
+      "business_unit": "MEPSTRA_POWER_SOLUTIONS",
+      "name": "Admin",
+      "description": "Administration team"
     },
     {
       "business_unit": "MEPSTRA_ENGINEERING_CONSULTANCY",
@@ -42,8 +47,13 @@
     },
     {
       "business_unit": "MEPSTRA_ENGINEERING_CONSULTANCY",
-      "name": "HR/Admin",
-      "description": "HR and Administration team"
+      "name": "HR",
+      "description": "Human Resources team"
+    },
+    {
+      "business_unit": "MEPSTRA_ENGINEERING_CONSULTANCY",
+      "name": "Admin",
+      "description": "Administration team"
     },
     {
       "business_unit": "MEPSTRA_ENGINEERING_CONSULTANCY",
@@ -72,7 +82,7 @@
       "role": "HR",
       "employment_type": "PERMANENT",
       "business_unit": "MEPSTRA_ENGINEERING_CONSULTANCY",
-      "department": "HR/Admin",
+      "department": "HR",
       "joining_date": "2020-03-01",
       "manager": null,
       "hr": null

@@ -83,6 +83,8 @@ def get_leaves(
 ):
     q = db.query(LeaveRequest)
 
+    is_limited_admin = current_user.role == UserRole.ADMIN and current_user.manager_id is not None
+
     if team and current_user.role == UserRole.MANAGER:
         # Manager sees their own leave + all assigned employees' leaves
         managed_ids = [
@@ -94,10 +96,10 @@ def get_leaves(
         q = q.filter(LeaveRequest.user_id.in_([current_user.id] + managed_ids))
     elif team and current_user.role == UserRole.HR:
         pass  # HR sees all leaves
-    elif current_user.role in [UserRole.EMPLOYEE, UserRole.TEAM_LEAD, UserRole.MANAGER, UserRole.HR]:
+    elif current_user.role in [UserRole.EMPLOYEE, UserRole.TEAM_LEAD, UserRole.MANAGER, UserRole.HR] or is_limited_admin:
         q = q.filter(LeaveRequest.user_id == current_user.id)
     elif current_user.role in [UserRole.MAIN_MANAGER, UserRole.ADMIN]:
-        pass  # sees all
+        pass  # main admin / main_manager sees all
 
     if status:
         q = q.filter(LeaveRequest.status == status)
@@ -137,7 +139,10 @@ def get_pending_approvals(db: Session = Depends(get_db),
             .all()
         )
     elif current_user.role in [UserRole.MAIN_MANAGER, UserRole.ADMIN]:
-        # Admin/Main Manager see all pending leaves so they can step in anytime
+        # Limited admin (Admin dept employee) has no approval rights
+        if current_user.role == UserRole.ADMIN and current_user.manager_id is not None:
+            return []
+        # Main admin / main_manager see all pending leaves
         return db.query(LeaveRequest).filter(
             LeaveRequest.status == LeaveStatus.PENDING
         ).all()
@@ -203,6 +208,8 @@ def leave_report(
     """Admin/HR/Manager: full leave report with monthly breakdown and per-employee records."""
     allowed = [UserRole.ADMIN, UserRole.MAIN_MANAGER, UserRole.HR, UserRole.MANAGER, UserRole.TEAM_LEAD]
     if current_user.role not in allowed:
+        raise HTTPException(403, "Not authorized")
+    if current_user.role == UserRole.ADMIN and current_user.manager_id is not None:
         raise HTTPException(403, "Not authorized")
 
     y = year or date.today().year
@@ -363,11 +370,13 @@ def get_leave(leave_id: int, db: Session = Depends(get_db),
 def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: BackgroundTasks,
                  db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
-    # HR and Team Lead are view-only — cannot approve/reject
+    # HR, Team Lead, and limited Admin (Admin dept employee) are view-only
     if current_user.role == UserRole.HR:
         raise HTTPException(403, "HR has view-only access to leave records")
     if current_user.role == UserRole.TEAM_LEAD:
         raise HTTPException(403, "Team leads have view-only access to leave records")
+    if current_user.role == UserRole.ADMIN and current_user.manager_id is not None:
+        raise HTTPException(403, "Admin employees cannot approve or reject leave records")
 
     leave = db.query(LeaveRequest).filter(LeaveRequest.id == leave_id).first()
     if not leave:

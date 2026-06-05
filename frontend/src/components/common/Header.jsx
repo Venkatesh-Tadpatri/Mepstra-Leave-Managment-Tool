@@ -96,7 +96,7 @@ export default function Header() {
             <UserAvatar name={user?.full_name} profileImage={user?.profile_image} size="sm" className="shadow-md" />
             <div className="hidden sm:block text-left max-w-[120px]">
               <p className="text-xs font-semibold text-gray-800 leading-tight truncate">{user?.full_name}</p>
-              <p className="text-xs text-gray-400 capitalize leading-tight">{user?.role === "hr" ? "HR/Admin" : user?.role?.replace(/_/g, " ")}</p>
+              <p className="text-xs text-gray-400 capitalize leading-tight">{user?.role === "hr" ? "HR" : user?.role?.replace(/_/g, " ")}</p>
             </div>
           </motion.button>
 
