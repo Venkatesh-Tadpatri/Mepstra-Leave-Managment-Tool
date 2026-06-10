@@ -215,8 +215,14 @@ def leave_report(
     y = year or date.today().year
 
     q = db.query(LeaveRequest).filter(
-        LeaveRequest.status == LeaveStatus.APPROVED,
+        LeaveRequest.status.in_([LeaveStatus.APPROVED, LeaveStatus.REJECTED]),
         LeaveRequest.start_date.between(date(y, 1, 1), date(y, 12, 31)),
+        # Exclude weekend work SUBMISSIONS (not a leave day taken).
+        # Compensate leaves (SPECIAL type with normal reason) are still included.
+        ~(
+            (LeaveRequest.leave_type == LeaveType.SPECIAL) &
+            LeaveRequest.reason.like("Weekend work request:%")
+        ),
     )
     if current_user.role == UserRole.MANAGER:
         assigned_ids = [u.id for u in db.query(User).filter(
@@ -234,7 +240,8 @@ def leave_report(
 
     monthly = {m: 0.0 for m in range(1, 13)}
     for r in reqs:
-        monthly[r.start_date.month] += r.total_days
+        if r.status == LeaveStatus.APPROVED:
+            monthly[r.start_date.month] += r.total_days
 
     emp_map: dict = {}
     for r in reqs:
@@ -249,28 +256,44 @@ def leave_report(
                 "business_unit": u.business_unit.value if u and u.business_unit else None,
                 "count": 0.0,
                 "leaves": [],
+                "rejected_leaves": [],
             }
-        emp_map[uid]["count"] += r.total_days
-        approved_by = "—"
-        if r.main_manager and r.main_manager_action == "approve":
-            approved_by = r.main_manager.full_name
-        elif r.manager and r.manager_action == "approve":
-            approved_by = r.manager.full_name
-        emp_map[uid]["leaves"].append({
+        entry = {
             "start_date": str(r.start_date),
             "end_date": str(r.end_date),
             "days": r.total_days,
             "leave_type": r.leave_type.value if r.leave_type else "—",
             "reason": r.reason or "",
-            "approved_by": approved_by,
             "applied_on": r.created_at.strftime("%d/%m/%Y %I:%M %p") if r.created_at else "—",
-        })
+        }
+        if r.status == LeaveStatus.APPROVED:
+            approved_by = "—"
+            if r.main_manager and r.main_manager_action == "approve":
+                approved_by = r.main_manager.full_name
+            elif r.manager and r.manager_action == "approve":
+                approved_by = r.manager.full_name
+            emp_map[uid]["count"] += r.total_days
+            emp_map[uid]["leaves"].append({**entry, "approved_by": approved_by})
+        else:
+            rejected_by = "—"
+            comment = ""
+            if r.main_manager and r.main_manager_action == "reject":
+                rejected_by = r.main_manager.full_name
+                comment = r.main_manager_comment or ""
+            elif r.manager and r.manager_action == "reject":
+                rejected_by = r.manager.full_name
+                comment = r.manager_comment or ""
+            emp_map[uid]["rejected_leaves"].append({**entry, "rejected_by": rejected_by, "comment": comment})
+
+    # Keep employees who have at least one approved or rejected leave in scope
+    # (the frontend separately filters the default table view to approved-only)
+    employees = [e for e in emp_map.values() if e["leaves"] or e["rejected_leaves"]]
 
     return {
         "year": y,
-        "total": sum(r.total_days for r in reqs),
+        "total": sum(r.total_days for r in reqs if r.status == LeaveStatus.APPROVED),
         "monthly": [{"month": m, "count": monthly[m]} for m in range(1, 13)],
-        "employees": list(emp_map.values()),
+        "employees": employees,
     }
 
 
@@ -395,6 +418,8 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
         if data.action == "revoke":
             if leave.status != LeaveStatus.APPROVED:
                 raise HTTPException(400, "Only approved leaves can be revoked")
+            if date.today() < leave.start_date:
+                raise HTTPException(400, f"This leave can only be revoked on or after its start date ({leave.start_date})")
             leave.status = LeaveStatus.REVOKED
             balance = get_or_create_balance(leave.user_id, leave.start_date.year, db)
             if not _is_weekend_work_request(leave):
@@ -464,6 +489,8 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
         if data.action == "revoke":
             if leave.status != LeaveStatus.APPROVED:
                 raise HTTPException(400, "Only approved leaves can be revoked")
+            if date.today() < leave.start_date:
+                raise HTTPException(400, f"This leave can only be revoked on or after its start date ({leave.start_date})")
             leave.status = LeaveStatus.REVOKED
             balance = get_or_create_balance(leave.user_id, leave.start_date.year, db)
             if not _is_weekend_work_request(leave):

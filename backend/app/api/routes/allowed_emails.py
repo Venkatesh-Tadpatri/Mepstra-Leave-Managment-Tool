@@ -186,7 +186,7 @@ def update_allowed_email(
     return entry
 
 
-@router.delete("/{entry_id}", status_code=200)
+@router.delete("/{entry_id}", status_code=200)d
 def remove_allowed_email(
     entry_id: int,
     db: Session = Depends(get_db),

@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import UserAvatar from "../components/common/UserAvatar";
 import {
   MdEventNote, MdPeople, MdCalendarMonth, MdBarChart, MdClose, MdArrowForward,
-  MdAdminPanelSettings, MdGroup, MdPrint
+  MdAdminPanelSettings, MdGroup, MdPrint, MdCheckCircle, MdCancel
 } from "react-icons/md";
 
 const TEAM_ROLES = ["manager", "team_lead"];
@@ -48,13 +48,21 @@ function LeaveTypeBadge({ type }) {
   );
 }
 
-function DetailModal({ emp, year, month, onClose }) {
-  const leaves = month === 0
-    ? emp.leaves
-    : emp.leaves.filter((l) => {
-        try { return parseISO(l.start_date).getMonth() + 1 === month; }
-        catch { return false; }
-      });
+function DetailModal({ emp, year, month, onClose, initialTab = "approved" }) {
+  const [tab, setTab] = useState(initialTab);
+
+  const filterByMonth = (list) =>
+    month === 0
+      ? list
+      : list.filter((l) => {
+          try { return parseISO(l.start_date).getMonth() + 1 === month; }
+          catch { return false; }
+        });
+
+  const approvedLeaves = filterByMonth(emp.leaves || []);
+  const rejectedLeaves = filterByMonth(emp.rejected_leaves || []);
+  const leaves = tab === "approved" ? approvedLeaves : rejectedLeaves;
+  const isApprovedTab = tab === "approved";
 
   const totalDays = leaves.reduce((s, l) => s + (l.days || 1), 0);
 
@@ -86,12 +94,34 @@ function DetailModal({ emp, year, month, onClose }) {
           </button>
         </div>
 
+        {/* Tabs */}
+        <div className="flex gap-2 px-4 pt-3">
+          {[
+            { key: "approved", label: "Approved", count: approvedLeaves.length, icon: MdCheckCircle },
+            { key: "rejected", label: "Rejected", count: rejectedLeaves.length, icon: MdCancel },
+          ].map(({ key, label, count, icon: TabIcon }) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold transition-colors ${
+                tab === key
+                  ? key === "approved"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-red-100 text-red-700"
+                  : "bg-gray-50 text-gray-400 hover:bg-gray-100"
+              }`}
+            >
+              <TabIcon /> {label} ({count})
+            </button>
+          ))}
+        </div>
+
         {/* Stats row */}
-        <div className="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100">
+        <div className="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100 mt-3">
           {[
             { label: "Total Days", value: totalDays },
             { label: month === 0 ? "Year" : "Month", value: month === 0 ? year : MONTHS[month - 1] },
-            { label: "Leaves", value: leaves.length },
+            { label: isApprovedTab ? "Approved" : "Rejected", value: leaves.length },
           ].map(({ label, value }) => (
             <div key={label} className="flex flex-col items-center py-3">
               <p className="text-lg font-extrabold text-gray-900">{value}</p>
@@ -103,14 +133,14 @@ function DetailModal({ emp, year, month, onClose }) {
         {/* Leaves list */}
         <div className="p-4 flex-1 overflow-y-auto space-y-2">
           {leaves.length === 0 ? (
-            <p className="text-center text-gray-400 py-6 text-sm">No leaves in this period</p>
+            <p className="text-center text-gray-400 py-6 text-sm">No {tab} leaves in this period</p>
           ) : leaves.map((l, i) => (
-            <div key={l.start_date + i} className="px-3 py-2.5 bg-emerald-50 rounded-xl">
+            <div key={l.start_date + i} className={`px-3 py-2.5 rounded-xl ${isApprovedTab ? "bg-emerald-50" : "bg-red-50"}`}>
               <div className="flex items-center gap-3">
-                <div className="w-6 h-6 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 text-xs font-bold flex-shrink-0">
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${isApprovedTab ? "bg-emerald-100 text-emerald-600" : "bg-red-100 text-red-600"}`}>
                   {i + 1}
                 </div>
-                <MdCalendarMonth className="text-emerald-400 flex-shrink-0" />
+                <MdCalendarMonth className={`flex-shrink-0 ${isApprovedTab ? "text-emerald-400" : "text-red-400"}`} />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-gray-800">
@@ -118,7 +148,7 @@ function DetailModal({ emp, year, month, onClose }) {
                       {l.end_date && l.end_date !== l.start_date && (
                         <span className="text-gray-400 font-normal"> → {fmtDate(l.end_date)}</span>
                       )}
-                      <span className="ml-1 text-xs font-bold text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">
+                      <span className={`ml-1 text-xs font-bold px-1.5 py-0.5 rounded-full ${isApprovedTab ? "text-emerald-600 bg-emerald-100" : "text-red-600 bg-red-100"}`}>
                         {l.days || 1} day{(l.days || 1) !== 1 ? "s" : ""}
                       </span>
                     </p>
@@ -127,9 +157,20 @@ function DetailModal({ emp, year, month, onClose }) {
                   {l.reason && (
                     <p className="text-xs text-gray-500 mt-0.5 truncate" title={l.reason}>{l.reason}</p>
                   )}
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Approved by <span className="font-semibold text-gray-600">{l.approved_by}</span>
-                  </p>
+                  {isApprovedTab ? (
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Approved by <span className="font-semibold text-gray-600">{l.approved_by}</span>
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        Rejected by <span className="font-semibold text-gray-600">{l.rejected_by}</span>
+                      </p>
+                      {l.comment && (
+                        <p className="text-xs text-gray-500 mt-0.5 truncate" title={l.comment}>Reason: {l.comment}</p>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -163,6 +204,7 @@ export default function AdminLeavePage() {
   const [buFilter, setBuFilter] = useState("");
   const showBUFilter = !isTeamScope;
   const [selected, setSelected] = useState(null);
+  const [showRejectedOnly, setShowRejectedOnly] = useState(false);
 
   const load = (y) => {
     setLoading(true);
@@ -202,21 +244,33 @@ export default function AdminLeavePage() {
   // Step 3: cards computed from filteredMonthly
   const filteredYearTotal = deptRoleFiltered.reduce((s, e) => s + e.count, 0);
   const filteredThisMonth = filteredMonthly[currentMonth - 1]?.count ?? 0;
-  const filteredPeakMonth = filteredMonthly.some((m) => m.count > 0)
-    ? MONTHS[filteredMonthly.reduce((a, b) => (b.count > a.count ? b : a)).month - 1]
-    : "—";
+  const filteredRejectedCount = deptRoleFiltered.reduce((sum, emp) => {
+    const rejected = emp.rejected_leaves || [];
+    const scoped = month === 0
+      ? rejected
+      : rejected.filter((l) => {
+          try { return parseISO(l.start_date).getMonth() + 1 === month; }
+          catch { return false; }
+        });
+    return sum + scoped.length;
+  }, 0);
   const maxMonth = Math.max(...filteredMonthly.map((m) => m.count), 1);
 
-  // Step 4: apply month filter for the table
-  const employees = deptRoleFiltered.map((emp) => {
-    if (month === 0) return emp;
-    const filtered = emp.leaves.filter((l) => {
-      try { return parseISO(l.start_date).getMonth() + 1 === month; }
-      catch { return false; }
-    });
-    const filteredDays = filtered.reduce((s, l) => s + (l.days || 1), 0);
-    return { ...emp, leaves: filtered, count: filteredDays };
-  }).filter((emp) => emp.count > 0);
+  // Step 4: apply month filter, then split into approved-view and rejected-view employee lists
+  const matchesMonth = (l) => {
+    if (month === 0) return true;
+    try { return parseISO(l.start_date).getMonth() + 1 === month; }
+    catch { return false; }
+  };
+  const monthScoped = deptRoleFiltered.map((emp) => {
+    const leaves = emp.leaves.filter(matchesMonth);
+    const rejectedLeaves = (emp.rejected_leaves || []).filter(matchesMonth);
+    const count = leaves.reduce((s, l) => s + (l.days || 1), 0);
+    return { ...emp, leaves, rejected_leaves: rejectedLeaves, count, rejectedCount: rejectedLeaves.length };
+  });
+  const approvedScoped = monthScoped.filter((emp) => emp.leaves.length > 0);
+  const rejectedScoped = monthScoped.filter((emp) => emp.rejectedCount > 0);
+  const employees = showRejectedOnly ? rejectedScoped : approvedScoped;
 
   // Step 5: apply search for the table
   const filteredEmployees = employees.filter((e) =>
@@ -434,7 +488,8 @@ export default function AdminLeavePage() {
           {!isTeamScope && (
             <button
               onClick={printReport}
-              disabled={loading || filteredEmployees.length === 0}
+              disabled={loading || filteredEmployees.length === 0 || showRejectedOnly}
+              title={showRejectedOnly ? "Clear the rejected-leaves filter to print the approved leave report" : undefined}
               className="col-span-2 sm:col-span-1 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <MdPrint className="text-sm" />
@@ -448,12 +503,13 @@ export default function AdminLeavePage() {
       <motion.div variants={stagger} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { icon: MdEventNote,      label: month === 0 ? "Total Leave Days (Year)" : `Total Leave Days (${MONTHS[month - 1]})`, value: loading ? "—" : displayTotal,        gradient: "linear-gradient(135deg,#34d399,#059669)" },
-          { icon: MdPeople,         label: "Employees Used Leave", value: loading ? "—" : (month === 0 ? deptRoleFiltered.length : filteredEmployees.length), gradient: "linear-gradient(135deg,#667eea,#764ba2)" },
+          { icon: MdPeople,         label: "Employees Used Leave", value: loading ? "—" : approvedScoped.length, gradient: "linear-gradient(135deg,#667eea,#764ba2)" },
           { icon: MdCalendarMonth,  label: "This Month",         value: loading ? "—" : filteredThisMonth,  gradient: "linear-gradient(135deg,#f093fb,#f5576c)" },
-          { icon: MdBarChart,       label: "Peak Month",         value: loading ? "—" : filteredPeakMonth,  gradient: "linear-gradient(135deg,#43e97b,#38f9d7)" },
-        ].map(({ icon: Icon, label, value, gradient }) => (
+          { icon: MdCancel,         label: "Rejected Leaves",    value: loading ? "—" : filteredRejectedCount, gradient: "linear-gradient(135deg,#fa709a,#fa4b4b)", clickable: true },
+        ].map(({ icon: Icon, label, value, gradient, clickable }) => (
           <motion.div key={label} variants={fadeUp}
-            className="relative overflow-hidden rounded-2xl p-5 shadow-lg"
+            onClick={clickable ? () => setShowRejectedOnly((v) => !v) : undefined}
+            className={`relative overflow-hidden rounded-2xl p-5 shadow-lg ${clickable ? "cursor-pointer transition-transform hover:-translate-y-0.5" : ""} ${clickable && showRejectedOnly ? "ring-4 ring-red-300" : ""}`}
             style={{ background: gradient }}>
             <div className="absolute -top-4 -right-4 w-24 h-24 rounded-full bg-white/10" />
             <div className="relative z-10">
@@ -462,6 +518,11 @@ export default function AdminLeavePage() {
               </div>
               <p className="text-2xl sm:text-3xl font-extrabold text-white">{value}</p>
               <p className="text-white/80 text-xs sm:text-sm font-medium mt-0.5">{label}</p>
+              {clickable && (
+                <p className="text-white/70 text-[10px] font-semibold mt-1">
+                  {showRejectedOnly ? "Click to clear filter ×" : "Click to filter employees"}
+                </p>
+              )}
             </div>
           </motion.div>
         ))}
@@ -514,16 +575,24 @@ export default function AdminLeavePage() {
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50 flex-wrap gap-3">
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-bold text-gray-900 flex items-center gap-2 flex-wrap">
-              <MdPeople className="text-emerald-500" />
-              {isTeamScope ? "Team Leave Summary" : "All Employees Leave Summary"}
+              {showRejectedOnly ? <MdCancel className="text-red-500" /> : <MdPeople className="text-emerald-500" />}
+              {showRejectedOnly
+                ? "Employees with Rejected Leaves"
+                : (isTeamScope ? "Team Leave Summary" : "All Employees Leave Summary")}
               {month !== 0 && (
                 <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
                   {MONTH_FULL[month - 1]} {year}
                 </span>
               )}
             </h2>
-            {(deptFilter || roleFilter) && (
+            {(deptFilter || roleFilter || showRejectedOnly) && (
               <div className="flex gap-1.5 flex-wrap">
+                {showRejectedOnly && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">
+                    Showing rejected only
+                    <button onClick={() => setShowRejectedOnly(false)} className="ml-0.5 hover:text-red-900">×</button>
+                  </span>
+                )}
                 {deptFilter && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-teal-100 text-teal-700">
                     Dept: {deptFilter}
@@ -551,27 +620,32 @@ export default function AdminLeavePage() {
           <div className="py-16 flex items-center justify-center text-gray-400 text-sm">Loading…</div>
         ) : filteredEmployees.length === 0 ? (
           <div className="py-16 flex flex-col items-center justify-center text-gray-400">
-            <MdEventNote className="text-5xl mb-3 text-gray-200" />
-            <p className="font-medium">No leave records for {month !== 0 ? `${MONTH_FULL[month - 1]} ` : ""}{year}</p>
+            {showRejectedOnly ? <MdCancel className="text-5xl mb-3 text-gray-200" /> : <MdEventNote className="text-5xl mb-3 text-gray-200" />}
+            <p className="font-medium">
+              {showRejectedOnly
+                ? `No rejected leave records for ${month !== 0 ? `${MONTH_FULL[month - 1]} ` : ""}${year}`
+                : `No leave records for ${month !== 0 ? `${MONTH_FULL[month - 1]} ` : ""}${year}`}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
-                  {["#", "Employee", "Department", "Role", "Leave Days", "Leave Types", ""].map((h) => (
+                  {["#", "Employee", "Department", "Role", showRejectedOnly ? "Rejected" : "Leave Days", "Leave Types", ""].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {filteredEmployees.map((emp, i) => {
-                  const typeSet = [...new Set(emp.leaves.map((l) => l.leave_type).filter(Boolean))];
+                  const activeList = showRejectedOnly ? emp.rejected_leaves : emp.leaves;
+                  const typeSet = [...new Set(activeList.map((l) => l.leave_type).filter(Boolean))];
                   return (
                     <tr
                       key={i}
                       onClick={() => setSelected(emp)}
-                      className={`border-b border-gray-100 cursor-pointer transition-colors ${i % 2 === 0 ? "bg-white hover:bg-emerald-50" : "bg-slate-50/60 hover:bg-emerald-50"}`}
+                      className={`border-b border-gray-100 cursor-pointer transition-colors ${i % 2 === 0 ? "bg-white hover:bg-emerald-50" : "bg-slate-50/60 hover:bg-emerald-50"} ${showRejectedOnly ? "hover:bg-red-50" : "hover:bg-emerald-50"}`}
                     >
                       <td className="px-4 py-3 text-gray-500 font-medium">{i + 1}</td>
                       <td className="px-4 py-3">
@@ -587,9 +661,15 @@ export default function AdminLeavePage() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
-                          {emp.count} day{emp.count !== 1 ? "s" : ""}
-                        </span>
+                        {showRejectedOnly ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">
+                            {emp.rejectedCount} request{emp.rejectedCount !== 1 ? "s" : ""}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
+                            {emp.count} day{emp.count !== 1 ? "s" : ""}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex gap-1 flex-wrap">
@@ -597,7 +677,7 @@ export default function AdminLeavePage() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="flex items-center gap-1 text-xs text-emerald-600 font-semibold hover:underline whitespace-nowrap">
+                        <span className={`flex items-center gap-1 text-xs font-semibold hover:underline whitespace-nowrap ${showRejectedOnly ? "text-red-600" : "text-emerald-600"}`}>
                           View Details <MdArrowForward />
                         </span>
                       </td>
@@ -613,7 +693,7 @@ export default function AdminLeavePage() {
       {/* Detail modal */}
       <AnimatePresence>
         {selected && (
-          <DetailModal emp={selected} year={year} month={month} onClose={() => setSelected(null)} />
+          <DetailModal emp={selected} year={year} month={month} initialTab={showRejectedOnly ? "rejected" : "approved"} onClose={() => setSelected(null)} />
         )}
       </AnimatePresence>
     </motion.div>

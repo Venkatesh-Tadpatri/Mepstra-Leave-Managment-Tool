@@ -34,6 +34,16 @@ function fmtDate(d) {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+// Revoke only makes sense once the leave date has actually arrived —
+// before that, the employee hasn't taken the leave yet so there's nothing to undo.
+function leaveHasStarted(startDate) {
+  if (!startDate) return false;
+  const [y, m, d] = startDate.split("T")[0].split("-").map(Number);
+  const start = new Date(y, m - 1, d);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return start <= today;
+}
+
 function getLeaveTypeLabel(leave) {
   if (leave.leave_type !== "special") return fmtLeaveType(leave.leave_type);
   const isWeekendReq = (leave.reason || "").toLowerCase().startsWith("weekend work request:");
@@ -725,6 +735,7 @@ export default function PendingApprovalsPage() {
             </div>
             {approvedLeaves.map((leave) => {
               const lc = LEAVE_TYPE_STYLES[leave.leave_type] || { bg: "bg-gray-100", text: "text-gray-600", dot: "#6b7280" };
+              const canRevokeNow = leaveHasStarted(leave.start_date);
               return (
                 <motion.div key={leave.id} variants={fadeUp}
                   className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all p-5">
@@ -770,10 +781,18 @@ export default function PendingApprovalsPage() {
                         ? format(new Date(leave.manager_action_at), "dd/MM/yyyy, hh:mm a")
                         : "—"}
                     </p>
-                    <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-                      onClick={() => setSelectedRevoke(leave)}
-                      className="px-5 py-2 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl text-sm font-semibold shadow-md shadow-orange-500/20 hover:shadow-orange-500/35 transition-shadow flex items-center gap-2">
-                      <MdUndo /> Revoke Leave
+                    <motion.button
+                      whileHover={canRevokeNow ? { scale: 1.03 } : undefined}
+                      whileTap={canRevokeNow ? { scale: 0.97 } : undefined}
+                      onClick={() => canRevokeNow && setSelectedRevoke(leave)}
+                      disabled={!canRevokeNow}
+                      title={!canRevokeNow ? `Revoke unlocks on ${fmtDate(leave.start_date)} — once the leave date arrives` : undefined}
+                      className={`px-5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition-shadow ${
+                        canRevokeNow
+                          ? "bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20 hover:shadow-orange-500/35"
+                          : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                      }`}>
+                      <MdUndo /> {canRevokeNow ? "Revoke Leave" : `Unlocks ${fmtDate(leave.start_date)}`}
                     </motion.button>
                   </div>
                 </motion.div>
