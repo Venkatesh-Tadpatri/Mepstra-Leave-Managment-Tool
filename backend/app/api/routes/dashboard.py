@@ -5,7 +5,7 @@ from datetime import date
 from calendar import monthrange
 from app.db.database import get_db
 from app.api.deps import get_current_user
-from app.models.models import User, LeaveRequest, LeaveBalance, LeaveStatus, Department, UserRole, BusinessUnit
+from app.models.models import User, LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, Department, UserRole, BusinessUnit
 from typing import Optional
 from app.schemas.schemas import DashboardStats
 
@@ -221,6 +221,12 @@ def leave_schedule(
             LeaveRequest.start_date <= last_day,
             LeaveRequest.end_date >= first_day,
             LeaveRequest.status == LeaveStatus.APPROVED,
+            # Exclude weekend work submissions - they aren't a leave day taken,
+            # so they shouldn't appear in the dashboard's leave schedule.
+            ~(
+                (LeaveRequest.leave_type == LeaveType.SPECIAL) &
+                LeaveRequest.reason.ilike("weekend work request:%")
+            ),
         )
         .order_by(LeaveRequest.start_date.asc())
     )

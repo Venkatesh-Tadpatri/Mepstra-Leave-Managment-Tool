@@ -7,7 +7,7 @@ from app.db.database import get_db
 from app.api.deps import get_current_user
 from app.schemas.schemas import LeaveRequestCreate, LeaveRequestResponse, LeaveRequestUpdate, LeaveBalanceResponse
 from app.models.models import LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, User, UserRole, SpecialLeaveCredit, Holiday
-from app.services.leave_service import create_leave_request, get_or_create_balance, deduct_leave, restore_leave
+from app.services.leave_service import create_leave_request, get_or_create_balance, deduct_leave, restore_leave, revoke_leave_days
 from app.services.email_service import send_leave_request_email, send_leave_status_email, send_admin_approved_manager_notification, send_hr_leave_notification_email
 
 router = APIRouter(prefix="/leaves", tags=["Leaves"])
@@ -20,6 +20,19 @@ def _is_weekend_work_request(leave: LeaveRequest) -> bool:
         leave.leave_type == LeaveType.SPECIAL
         and (leave.reason or "").strip().lower().startswith(WEEKEND_WORK_PREFIX)
     )
+
+
+def _resolve_revoke_range(leave: LeaveRequest, data: LeaveRequestUpdate) -> tuple[date, date]:
+    """Validate the (optional) partial-revoke date range, defaulting to the full leave."""
+    revoke_start = data.revoke_start or leave.start_date
+    revoke_end = data.revoke_end or leave.end_date
+    if revoke_start > revoke_end:
+        raise HTTPException(400, "revoke_start must be on or before revoke_end")
+    if revoke_start < leave.start_date or revoke_end > leave.end_date:
+        raise HTTPException(400, f"Revoke range must fall within the leave's dates ({leave.start_date} to {leave.end_date})")
+    if leave.half_day and (revoke_start != leave.start_date or revoke_end != leave.end_date):
+        raise HTTPException(400, "Half-day leave cannot be partially revoked")
+    return revoke_start, revoke_end
 
 
 def _credit_special_leave(leave: LeaveRequest, balance: LeaveBalance, db: Session):
@@ -420,23 +433,24 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                 raise HTTPException(400, "Only approved leaves can be revoked")
             if date.today() < leave.start_date:
                 raise HTTPException(400, f"This leave can only be revoked on or after its start date ({leave.start_date})")
-            leave.status = LeaveStatus.REVOKED
-            balance = get_or_create_balance(leave.user_id, leave.start_date.year, db)
-            if not _is_weekend_work_request(leave):
-                restore_leave(balance, leave.leave_type, leave.total_days)
+            revoke_start, revoke_end = _resolve_revoke_range(leave, data)
+            revoked_record, revoked_days = revoke_leave_days(leave, revoke_start, revoke_end, db)
+            revoked_record.manager_comment = data.comment
+            revoked_record.manager_action = "revoke"
+            revoked_record.manager_action_at = datetime.utcnow()
             db.commit()
             background_tasks.add_task(
                 send_leave_status_email,
                 employee.email, employee.full_name,
-                leave.leave_type.value, leave.start_date, leave.end_date,
-                leave.total_days, "revoked", data.comment or "", leave.reason
+                revoked_record.leave_type.value, revoked_record.start_date, revoked_record.end_date,
+                revoked_days, "revoked", data.comment or "", leave.reason
             )
             for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
                 background_tasks.add_task(
                     send_hr_leave_notification_email,
                     hr.email, hr.full_name, employee.full_name,
-                    leave.leave_type.value, leave.start_date, leave.end_date,
-                    leave.total_days, "revoked", data.comment or "", leave.reason
+                    revoked_record.leave_type.value, revoked_record.start_date, revoked_record.end_date,
+                    revoked_days, "revoked", data.comment or "", leave.reason
                 )
         else:
             if leave.status != LeaveStatus.PENDING:
@@ -491,23 +505,25 @@ def action_leave(leave_id: int, data: LeaveRequestUpdate, background_tasks: Back
                 raise HTTPException(400, "Only approved leaves can be revoked")
             if date.today() < leave.start_date:
                 raise HTTPException(400, f"This leave can only be revoked on or after its start date ({leave.start_date})")
-            leave.status = LeaveStatus.REVOKED
-            balance = get_or_create_balance(leave.user_id, leave.start_date.year, db)
-            if not _is_weekend_work_request(leave):
-                restore_leave(balance, leave.leave_type, leave.total_days)
+            revoke_start, revoke_end = _resolve_revoke_range(leave, data)
+            revoked_record, revoked_days = revoke_leave_days(leave, revoke_start, revoke_end, db)
+            revoked_record.main_manager_id = current_user.id
+            revoked_record.main_manager_comment = data.comment
+            revoked_record.main_manager_action = "revoke"
+            revoked_record.main_manager_action_at = datetime.utcnow()
             db.commit()
             background_tasks.add_task(
                 send_leave_status_email,
                 employee.email, employee.full_name,
-                leave.leave_type.value, leave.start_date, leave.end_date,
-                leave.total_days, "revoked", data.comment or "", leave.reason
+                revoked_record.leave_type.value, revoked_record.start_date, revoked_record.end_date,
+                revoked_days, "revoked", data.comment or "", leave.reason
             )
             for hr in db.query(User).filter(User.role == UserRole.HR, User.is_active == True, User.id != employee.id).all():
                 background_tasks.add_task(
                     send_hr_leave_notification_email,
                     hr.email, hr.full_name, employee.full_name,
-                    leave.leave_type.value, leave.start_date, leave.end_date,
-                    leave.total_days, "revoked", data.comment or "", leave.reason
+                    revoked_record.leave_type.value, revoked_record.start_date, revoked_record.end_date,
+                    revoked_days, "revoked", data.comment or "", leave.reason
                 )
         else:
             if leave.status != LeaveStatus.PENDING:

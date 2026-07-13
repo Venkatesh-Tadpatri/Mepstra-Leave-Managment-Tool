@@ -93,7 +93,7 @@ export const getTeamLeaves                 = (params) => API.get("/leaves", { pa
 export const getPendingLeaves              = () => API.get("/leaves/pending");
 export const getLeave                      = (id) => API.get(`/leaves/${id}`);
 export const actionLeave                   = (id, data) => API.put(`/leaves/${id}/action`, data);
-export const revokeLeave                   = (id, comment) => API.put(`/leaves/${id}/action`, { action: "revoke", comment });
+export const revokeLeave                   = (id, comment, revokeStart, revokeEnd) => API.put(`/leaves/${id}/action`, { action: "revoke", comment, revoke_start: revokeStart || undefined, revoke_end: revokeEnd || undefined });
 export const cancelLeave                   = (id) => API.delete(`/leaves/${id}`);
 export const getMyBalance                  = (year) => API.get("/leaves/balance", { params: { year } });
 export const getMySpecialCredits           = (year) => API.get("/leaves/special-credits", { params: { year } });

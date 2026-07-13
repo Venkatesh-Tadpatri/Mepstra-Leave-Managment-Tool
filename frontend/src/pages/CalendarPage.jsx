@@ -32,6 +32,18 @@ function fmtLeaveType(type) {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
+function toExclusiveEnd(dateStr) {
+  // FullCalendar treats all-day event `end` as exclusive, but our end_date is
+  // the inclusive last day of leave/WFH — bump it by one day so the last day renders.
+  if (!dateStr) return dateStr;
+  const [y, m, d] = dateStr.split("T")[0].split("-").map(Number);
+  const dt = new Date(y, m - 1, d + 1);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function fmtDate(d) {
   if (!d) return "—";
   const parts = d.split("T")[0].split("-");
@@ -78,7 +90,7 @@ export default function CalendarPage() {
         id: `leave-${l.id}`,
         title: `${l.user?.full_name || "You"} - ${getLeaveDisplayType(l)}`,
         start: l.start_date,
-        end: l.end_date,
+        end: toExclusiveEnd(l.end_date),
         backgroundColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
         borderColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
         textColor: "#fff",
@@ -101,7 +113,7 @@ export default function CalendarPage() {
           id: `wfh-${w.id}`,
           title: `${w.user?.full_name || "You"} - WFH`,
           start: w.start_date,
-          end: w.end_date,
+          end: toExclusiveEnd(w.end_date),
           backgroundColor: WFH_COLOR,
           borderColor: WFH_COLOR,
           textColor: "#fff",
@@ -116,7 +128,7 @@ export default function CalendarPage() {
           id: `leave-${l.id}`,
           title: `${l.user?.full_name || "You"} - ${getLeaveDisplayType(l)}`,
           start: l.start_date,
-          end: l.end_date,
+          end: toExclusiveEnd(l.end_date),
           backgroundColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
           borderColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
           textColor: "#fff",

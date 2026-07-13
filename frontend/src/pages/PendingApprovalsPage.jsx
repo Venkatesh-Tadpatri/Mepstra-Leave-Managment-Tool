@@ -173,10 +173,24 @@ function RevokeModal({ leave, onClose, onRevoke }) {
   const [loading, setLoading] = useState(false);
   const lc = LEAVE_TYPE_STYLES[leave.leave_type] || { bg: "bg-gray-100", text: "text-gray-600" };
 
+  const isoStart = leave.start_date.split("T")[0];
+  const isoEnd = leave.end_date.split("T")[0];
+  const isSingleDay = isoStart === isoEnd;
+
+  const [revokeType, setRevokeType] = useState("full"); // "full" | "partial"
+  const [revokeStart, setRevokeStart] = useState(isoStart);
+  const [revokeEnd, setRevokeEnd] = useState(isoEnd);
+
+  const partialInvalid = revokeType === "partial" && (!revokeStart || !revokeEnd || revokeStart > revokeEnd);
+
   async function handleRevoke() {
     setLoading(true);
     try {
-      await onRevoke(leave.id, comment);
+      if (revokeType === "partial") {
+        await onRevoke(leave.id, comment, revokeStart, revokeEnd);
+      } else {
+        await onRevoke(leave.id, comment);
+      }
       onClose();
     } finally {
       setLoading(false);
@@ -205,10 +219,52 @@ function RevokeModal({ leave, onClose, onRevoke }) {
           <div className="bg-orange-50 border border-orange-100 rounded-xl p-3 mb-4 flex items-start gap-2.5">
             <MdUndo className="text-orange-500 text-lg mt-0.5 flex-shrink-0" />
             <p className="text-sm text-orange-700">
-              Revoking this leave will restore <strong>{leave.total_days} day(s)</strong> back to{" "}
-              <strong>{leave.user?.full_name}</strong>'s {leave.leave_type} leave balance.
+              {revokeType === "partial" && !partialInvalid ? (
+                <>Revoking <strong>{fmtDate(revokeStart)}{revokeStart !== revokeEnd ? ` – ${fmtDate(revokeEnd)}` : ""}</strong> will restore those day(s) back to{" "}
+                <strong>{leave.user?.full_name}</strong>'s {leave.leave_type} leave balance. The rest of the leave stays approved.</>
+              ) : (
+                <>Revoking this leave will restore <strong>{leave.total_days} day(s)</strong> back to{" "}
+                <strong>{leave.user?.full_name}</strong>'s {leave.leave_type} leave balance.</>
+              )}
             </p>
           </div>
+
+          {!isSingleDay && (
+            <div className="flex gap-2 mb-4">
+              <button type="button" onClick={() => setRevokeType("full")}
+                className={`flex-1 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                  revokeType === "full" ? "bg-orange-500 border-orange-500 text-white" : "bg-white border-gray-200 text-gray-600 hover:border-orange-300"
+                }`}>
+                Complete Revoke
+              </button>
+              <button type="button" onClick={() => setRevokeType("partial")}
+                className={`flex-1 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                  revokeType === "partial" ? "bg-orange-500 border-orange-500 text-white" : "bg-white border-gray-200 text-gray-600 hover:border-orange-300"
+                }`}>
+                Revoke Specific Date(s)
+              </button>
+            </div>
+          )}
+
+          {!isSingleDay && revokeType === "partial" && (
+            <div className="grid grid-cols-2 gap-3 mb-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">From</label>
+                <input type="date" value={revokeStart} min={isoStart} max={isoEnd}
+                  onChange={(e) => setRevokeStart(e.target.value)}
+                  className="input-field text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">To</label>
+                <input type="date" value={revokeEnd} min={isoStart} max={isoEnd}
+                  onChange={(e) => setRevokeEnd(e.target.value)}
+                  className="input-field text-sm" />
+              </div>
+              {partialInvalid && (
+                <p className="col-span-2 text-xs text-red-500">Pick a valid date range within {fmtDate(leave.start_date)} – {fmtDate(leave.end_date)}.</p>
+              )}
+            </div>
+          )}
 
           <div className="bg-gray-50 rounded-xl p-4 mb-4">
             <div className="flex items-center gap-3 mb-3">
@@ -253,9 +309,9 @@ function RevokeModal({ leave, onClose, onRevoke }) {
         <div className="px-5 pb-5 flex gap-3">
           <button onClick={onClose} className="btn-secondary flex-1 py-2.5">Cancel</button>
           <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}
-            onClick={handleRevoke} disabled={loading || !comment.trim()}
+            onClick={handleRevoke} disabled={loading || !comment.trim() || partialInvalid}
             className="flex-1 py-2.5 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-xl font-semibold flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 disabled:opacity-50">
-            <MdUndo /> {loading ? "Revoking..." : "Revoke Leave"}
+            <MdUndo /> {loading ? "Revoking..." : revokeType === "partial" ? "Revoke Selected Date(s)" : "Revoke Leave"}
           </motion.button>
         </div>
       </motion.div>
@@ -437,11 +493,17 @@ export default function PendingApprovalsPage() {
     }
   }
 
-  async function handleRevoke(id, comment) {
+  async function handleRevoke(id, comment, revokeStart, revokeEnd) {
     try {
-      await revokeLeave(id, comment);
-      toast.success("Leave revoked — balance restored to employee");
-      setApprovedLeaves((prev) => prev.filter((l) => l.id !== id));
+      const res = await revokeLeave(id, comment, revokeStart, revokeEnd);
+      if (res.data.status === "revoked") {
+        toast.success("Leave revoked — balance restored to employee");
+        setApprovedLeaves((prev) => prev.filter((l) => l.id !== id));
+      } else {
+        // Partial revoke: the request still has an approved remaining segment
+        toast.success("Selected date(s) revoked — balance restored, remaining leave stays approved");
+        setApprovedLeaves((prev) => prev.map((l) => (l.id === id ? { ...l, ...res.data } : l)));
+      }
     } catch (err) {
       toast.error(err.response?.data?.detail || "Failed to revoke leave");
     }

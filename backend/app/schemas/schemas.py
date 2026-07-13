@@ -189,8 +189,10 @@ class LeaveRequestCreate(BaseModel):
 
 
 class LeaveRequestUpdate(BaseModel):
-    action: str  # "approve" | "reject"
+    action: str  # "approve" | "reject" | "revoke"
     comment: Optional[str] = None
+    revoke_start: Optional[date] = None  # revoke a sub-range instead of the whole leave
+    revoke_end: Optional[date] = None
 
 
 class LeaveRequestResponse(BaseModel):

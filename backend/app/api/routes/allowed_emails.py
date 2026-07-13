@@ -136,6 +136,7 @@ def update_allowed_email(
         ).first()
         if conflict:
             raise HTTPException(400, "This Outlook email is already in the whitelist")
+            
         entry.outlook_email = data.outlook_email or None
 
     if data.gmail is not None:
@@ -186,7 +187,7 @@ def update_allowed_email(
     return entry
 
 
-@router.delete("/{entry_id}", status_code=200)d
+@router.delete("/{entry_id}", status_code=200)
 def remove_allowed_email(
     entry_id: int,
     db: Session = Depends(get_db),

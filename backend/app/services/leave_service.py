@@ -167,7 +167,7 @@ def validate_advance_notice(leave_type: LeaveType, start_date: date, total_days:
     """
     Casual leave advance notice rules:
     - 1-day casual: apply at least 7 days (1 week) in advance
-    - 2+ day casual: apply at least 14 days (2 weeks) in advance
+    - 2+ day casual: apply at least 15 days in advance
     - urgent flag allows bypass (manager override up to 1 day prior)
     """
     if leave_type != LeaveType.CASUAL:
@@ -181,7 +181,7 @@ def validate_advance_notice(leave_type: LeaveType, start_date: date, total_days:
     if total_days <= 1:
         required_days = 7
     else:
-        required_days = 14
+        required_days = 15
 
     if days_until_start < required_days:
         if urgent and days_until_start >= 1:
@@ -199,6 +199,39 @@ def validate_advance_notice(leave_type: LeaveType, start_date: date, total_days:
             f"Mark as 'Urgent' if manager has approved an exception."
         )
     return True, ""
+
+
+def get_combined_casual_notice_window(user_id: int, start_date: date, end_date: date, db: Session) -> tuple[date, date, float]:
+    """
+    Merge the requested range with any of the user's active (pending/approved) casual
+    leave requests that touch or overlap it, so the advance-notice check can't be
+    dodged by splitting one multi-day leave into consecutive single-day applications.
+    Returns (combined_start, combined_end, extra_days_from_other_requests).
+    """
+    active_statuses = [LeaveStatus.PENDING, LeaveStatus.APPROVED_BY_MANAGER, LeaveStatus.APPROVED]
+    existing = db.query(LeaveRequest).filter(
+        LeaveRequest.user_id == user_id,
+        LeaveRequest.leave_type == LeaveType.CASUAL,
+        LeaveRequest.status.in_(active_statuses),
+    ).all()
+
+    combined_start, combined_end = start_date, end_date
+    combined_days = 0.0
+    merged_ids = set()
+    merged_any = True
+    while merged_any:
+        merged_any = False
+        for req in existing:
+            if req.id in merged_ids:
+                continue
+            if req.end_date + timedelta(days=1) < combined_start or req.start_date - timedelta(days=1) > combined_end:
+                continue
+            combined_start = min(combined_start, req.start_date)
+            combined_end = max(combined_end, req.end_date)
+            combined_days += req.total_days
+            merged_ids.add(req.id)
+            merged_any = True
+    return combined_start, combined_end, combined_days
 
 
 def is_manager_on_leave(manager_id: int, start_date: date, end_date: date, db: Session) -> bool:
@@ -254,6 +287,79 @@ def restore_leave(balance: LeaveBalance, leave_type: LeaveType, days: float):
         balance.lop_used = max(0, balance.lop_used - days)
 
 
+def _is_weekend_work_leave(leave: LeaveRequest) -> bool:
+    return (
+        leave.leave_type == LeaveType.SPECIAL
+        and (leave.reason or "").strip().lower().startswith(WEEKEND_WORK_PREFIX)
+    )
+
+
+def _segment_total_days(leave: LeaveRequest, start: date, end: date, db: Session) -> float:
+    if _is_weekend_work_leave(leave):
+        return get_weekend_days(start, end, db)
+    if leave.leave_type in (LeaveType.MATERNITY, LeaveType.PATERNITY):
+        return (end - start).days + 1
+    return get_working_days(start, end, db)
+
+
+def revoke_leave_days(leave: LeaveRequest, revoke_start: date, revoke_end: date, db: Session) -> tuple[LeaveRequest, float]:
+    """
+    Revoke all or part of an approved leave request.
+    - Full-range revoke: marks `leave` itself REVOKED, as before.
+    - Partial revoke: shrinks `leave` to whichever remaining segment stays adjacent to its
+      original start date, spins off a new APPROVED row for a trailing segment when the
+      revoked range falls in the middle, and creates a new REVOKED row for the revoked dates.
+    Restores the revoked days to the employee's balance (weekend-work credits are left
+    untouched, matching prior full-revoke behavior).
+    Returns (revoked_record, revoked_days) describing what was actually revoked, for use
+    in the revoke notification email.
+    """
+    balance = get_or_create_balance(leave.user_id, leave.start_date.year, db)
+    has_leading = revoke_start > leave.start_date
+    has_trailing = revoke_end < leave.end_date
+
+    if not has_leading and not has_trailing:
+        leave.status = LeaveStatus.REVOKED
+        revoked_days = leave.total_days
+        if not _is_weekend_work_leave(leave):
+            restore_leave(balance, leave.leave_type, revoked_days)
+        return leave, revoked_days
+
+    revoked_days = _segment_total_days(leave, revoke_start, revoke_end, db)
+
+    def clone(start: date, end: date, status: LeaveStatus) -> LeaveRequest:
+        row = LeaveRequest(
+            user_id=leave.user_id, leave_type=leave.leave_type,
+            start_date=start, end_date=end,
+            total_days=_segment_total_days(leave, start, end, db),
+            reason=leave.reason, status=status, half_day=False, half_day_type=None,
+            is_retroactive=leave.is_retroactive, urgent=leave.urgent,
+            manager_id=leave.manager_id, manager_action=leave.manager_action,
+            manager_comment=leave.manager_comment, manager_action_at=leave.manager_action_at,
+            main_manager_id=leave.main_manager_id, main_manager_action=leave.main_manager_action,
+            main_manager_comment=leave.main_manager_comment, main_manager_action_at=leave.main_manager_action_at,
+            hr_notified=leave.hr_notified,
+        )
+        db.add(row)
+        return row
+
+    if has_leading:
+        if has_trailing:
+            clone(revoke_end + timedelta(days=1), leave.end_date, LeaveStatus.APPROVED)
+        leave.end_date = revoke_start - timedelta(days=1)
+        leave.total_days = _segment_total_days(leave, leave.start_date, leave.end_date, db)
+        revoked_record = clone(revoke_start, revoke_end, LeaveStatus.REVOKED)
+    else:
+        revoked_record = clone(revoke_start, revoke_end, LeaveStatus.REVOKED)
+        leave.start_date = revoke_end + timedelta(days=1)
+        leave.total_days = _segment_total_days(leave, leave.start_date, leave.end_date, db)
+
+    if not _is_weekend_work_leave(leave):
+        restore_leave(balance, leave.leave_type, revoked_days)
+
+    return revoked_record, revoked_days
+
+
 def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session):
     today = date.today()
     is_weekend_work_request = (
@@ -286,11 +392,27 @@ def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session):
         if data.half_day:
             total_days = 0.5
 
-    # Advance notice validation for casual leave
+    # Advance notice validation for casual leave — combine with adjacent/overlapping
+    # active casual requests so the notice period can't be dodged by splitting a
+    # multi-day leave into consecutive single-day applications.
+    notice_start, notice_days = data.start_date, total_days
+    if data.leave_type == LeaveType.CASUAL:
+        merged_start, merged_end, extra_days = get_combined_casual_notice_window(
+            user_id, data.start_date, data.end_date, db
+        )
+        if extra_days > 0:
+            notice_start = merged_start
+            notice_days = total_days + extra_days
+
     ok_notice, notice_msg = validate_advance_notice(
-        data.leave_type, data.start_date, total_days, data.urgent, emergency_override_active
+        data.leave_type, notice_start, notice_days, data.urgent, emergency_override_active
     )
     if not ok_notice:
+        if notice_days != total_days:
+            notice_msg += (
+                f" This request is adjacent to your existing casual leave request(s), forming a "
+                f"combined {notice_days:g}-day leave, which requires the longer notice period."
+            )
         raise ValueError(notice_msg)
 
     # Optional leave: must be on a declared optional holiday date
