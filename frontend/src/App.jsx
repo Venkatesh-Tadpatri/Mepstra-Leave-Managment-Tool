@@ -22,6 +22,7 @@ import AdminWFHPage from "./pages/AdminWFHPage";
 import AdminLeavePage from "./pages/AdminLeavePage";
 import WeekendWorkPage from "./pages/WeekendWorkPage";
 import AnniversariesPage from "./pages/AnniversariesPage";
+import RecordLeavePage from "./pages/RecordLeavePage";
 
 function PrivateRoute({ children }) {
   const { isAuthenticated, token } = useSelector((s) => s.auth);
@@ -64,6 +65,7 @@ export default function App() {
           <Route path="wfh" element={<WFHPage />} />
           <Route path="admin-wfh" element={<AdminWFHPage />} />
           <Route path="admin-leaves" element={<AdminLeavePage />} />
+          <Route path="record-leave" element={<RecordLeavePage />} />
           <Route path="weekend-work" element={<WeekendWorkPage />} />
           <Route path="anniversaries" element={<AnniversariesPage />} />
           <Route path="profile" element={<ProfilePage />} />

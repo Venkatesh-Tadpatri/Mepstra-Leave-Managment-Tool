@@ -20,6 +20,7 @@ const navItems = [
   { to: "/departments",     icon: MdAccountBalance,    label: "Departments",     roles: ["admin","main_manager"],                                        color: "from-red-500 to-pink-400",      end: true },
   { to: "/admin-wfh",       icon: MdHomeWork,          label: "WFH Report",      roles: ["admin","main_manager","hr","manager","team_lead"],            color: "from-sky-500 to-cyan-400",      end: true },
   { to: "/admin-leaves",    icon: MdAssessment,        label: "Leave Report",    roles: ["admin","main_manager","hr","manager","team_lead"],            color: "from-emerald-500 to-teal-400",  end: true },
+  { to: "/record-leave",    icon: MdAssessment,        label: "Record Leave",    roles: ["admin","main_manager","hr"],            color: "from-blue-500 to-indigo-400",  end: true },
   { to: "/weekend-work",   icon: MdWeekend,           label: "Weekends Worked",     roles: ["admin","main_manager","hr","manager","team_lead","employee"], color: "from-violet-500 to-purple-400", end: true },
   { to: "/anniversaries",   icon: MdCelebration,       label: "Anniversaries",   roles: ["admin","main_manager","hr"],                               color: "from-rose-500 to-pink-400",     end: true },
   { to: "/allowed-emails",  icon: MdShield,            label: "Email Whitelist", roles: ["admin", "hr"],                                                color: "from-emerald-500 to-green-400", end: true },

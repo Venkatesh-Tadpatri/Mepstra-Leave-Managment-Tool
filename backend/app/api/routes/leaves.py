@@ -5,12 +5,42 @@ from typing import List, Optional
 from datetime import date, datetime
 from app.db.database import get_db
 from app.api.deps import get_current_user
-from app.schemas.schemas import LeaveRequestCreate, LeaveRequestResponse, LeaveRequestUpdate, LeaveBalanceResponse
+from app.schemas.schemas import LeaveRequestCreate, HRLeaveRecordCreate, LeaveRequestResponse, LeaveRequestUpdate, LeaveBalanceResponse
 from app.models.models import LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, User, UserRole, SpecialLeaveCredit, Holiday
 from app.services.leave_service import create_leave_request, get_or_create_balance, deduct_leave, restore_leave, revoke_leave_days
 from app.services.email_service import send_leave_request_email, send_leave_status_email, send_admin_approved_manager_notification, send_hr_leave_notification_email
 
 router = APIRouter(prefix="/leaves", tags=["Leaves"])
+
+
+@router.post("/hr-record", response_model=LeaveRequestResponse, status_code=201)
+def hr_record_leave(data: HRLeaveRecordCreate, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    """Record a missed or emergency leave directly for an employee."""
+    if current_user.role not in [UserRole.HR, UserRole.ADMIN, UserRole.MAIN_MANAGER]:
+        raise HTTPException(403, "HR or Admin access required")
+    employee = db.query(User).filter(User.id == data.employee_id, User.is_active == True).first()
+    if not employee:
+        raise HTTPException(404, "Employee not found")
+    manager_id = data.manager_id or employee.manager_id
+    if manager_id and not db.query(User).filter(User.id == manager_id, User.is_active == True).first():
+        raise HTTPException(400, "Selected manager not found")
+    try:
+        # HR records are allowed for past dates and bypass advance-notice rules;
+        # normal employee submissions continue using the standard policy checks.
+        leave = create_leave_request(employee.id, data, db, bypass_policy=True)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    leave.manager_id = manager_id
+    leave.status = LeaveStatus.APPROVED
+    leave.manager_action = "hr_recorded"
+    leave.manager_action_at = datetime.utcnow()
+    leave.manager_comment = f"Recorded by HR: {current_user.full_name}"
+    balance = get_or_create_balance(employee.id, leave.start_date.year, db)
+    deduct_leave(balance, leave.leave_type, leave.total_days)
+    db.commit()
+    db.refresh(leave)
+    return leave
 
 WEEKEND_WORK_PREFIX = "weekend work request:"
 

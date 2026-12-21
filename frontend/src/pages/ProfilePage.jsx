@@ -108,7 +108,7 @@ function CropModal({ src, onConfirm, onCancel }) {
   );
 }
 
-const API_BASE = "http://localhost:8000";
+const API_BASE = "http://localhost:8001";
 
 const ROLE_GRADIENTS = {
   employee:     { gradient: "from-blue-500 to-blue-700",   badge: "bg-blue-100 text-blue-700" },

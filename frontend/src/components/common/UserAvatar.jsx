@@ -1,6 +1,6 @@
 const BASE = import.meta.env.VITE_API_URL
   ? import.meta.env.VITE_API_URL.replace("/api", "")
-  : "http://localhost:8000";
+  : "http://localhost:8001";
 
 const SIZE_CLASSES = {
   xs:  "w-6 h-6 text-[10px]",

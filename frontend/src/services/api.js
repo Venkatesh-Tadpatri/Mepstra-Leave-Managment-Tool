@@ -1,12 +1,12 @@
 // ================================================================
 //  api.js — Centralized API Endpoints
-//  Base: http://localhost:8000/api
+//  Base: http://localhost:8001/api
 //  Change BASE_URL below when deploying to server
 // ================================================================
 
 import axios from "axios";
 
-const BASE_URL = "http://localhost:8000/api";
+const BASE_URL = "http://localhost:8001/api";
 
 // ---- Axios Instance ------------------------------------------------
 const API = axios.create({ baseURL: BASE_URL });
@@ -88,6 +88,7 @@ export const LEAVE_BY_ID_API               = (id) => `${BASE_URL}/leaves/${id}`;
 export const LEAVE_ACTION_API              = (id) => `${BASE_URL}/leaves/${id}/action`;
 
 export const applyLeave                    = (data) => API.post("/leaves", data);
+export const recordHRLeave                 = (data) => API.post("/leaves/hr-record", data);
 export const getLeaves                     = (params) => API.get("/leaves", { params });
 export const getTeamLeaves                 = (params) => API.get("/leaves", { params: { ...params, team: true } });
 export const getPendingLeaves              = () => API.get("/leaves/pending");

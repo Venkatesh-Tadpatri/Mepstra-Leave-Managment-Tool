@@ -360,7 +360,7 @@ def revoke_leave_days(leave: LeaveRequest, revoke_start: date, revoke_end: date,
     return revoked_record, revoked_days
 
 
-def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session):
+def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session, bypass_policy: bool = False):
     today = date.today()
     is_weekend_work_request = (
         data.leave_type == LeaveType.SPECIAL
@@ -370,7 +370,7 @@ def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session):
 
     # Sick leave: allow retroactive applications (past dates)
     # Other types: only allow today or future (unless retroactive flag)
-    if data.leave_type != LeaveType.SICK and not is_weekend_work_request and not data.is_retroactive and not emergency_override_active:
+    if not bypass_policy and data.leave_type != LeaveType.SICK and not is_weekend_work_request and not data.is_retroactive and not emergency_override_active:
         if data.start_date < today:
             raise ValueError("Leave start date cannot be in the past. For sick leave applied after return, use the retroactive option.")
 
@@ -404,7 +404,7 @@ def create_leave_request(user_id: int, data: LeaveRequestCreate, db: Session):
             notice_start = merged_start
             notice_days = total_days + extra_days
 
-    ok_notice, notice_msg = validate_advance_notice(
+    ok_notice, notice_msg = (True, "") if bypass_policy else validate_advance_notice(
         data.leave_type, notice_start, notice_days, data.urgent, emergency_override_active
     )
     if not ok_notice:

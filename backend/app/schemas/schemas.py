@@ -188,6 +188,11 @@ class LeaveRequestCreate(BaseModel):
         return v
 
 
+class HRLeaveRecordCreate(LeaveRequestCreate):
+    employee_id: int
+    manager_id: Optional[int] = None
+
+
 class LeaveRequestUpdate(BaseModel):
     action: str  # "approve" | "reject" | "revoke"
     comment: Optional[str] = None

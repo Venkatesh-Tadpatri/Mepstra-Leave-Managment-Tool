@@ -947,7 +947,10 @@ export default function DashboardPage() {
                 <select value={leaveFilter.year}
                   onChange={(e) => setLeaveFilter({ ...leaveFilter, year: Number(e.target.value) })}
                   className="input-field flex-1 min-w-[5rem] sm:flex-none sm:w-24 text-sm">
-                  {[2024, 2025, 2026].map((y) => <option key={y} value={y}>{y}</option>)}
+                  {Array.from(
+                    { length: 4 },
+                    (_, index) => new Date().getFullYear() - 2 + index
+                  ).map((y) => <option key={y} value={y}>{y}</option>)}
                 </select>
                 {(leaveFilter.status || leaveFilter.leave_type) && (
                   <button

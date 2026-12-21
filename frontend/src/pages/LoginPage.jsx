@@ -6,7 +6,7 @@ import { loginUser, clearError } from "../store/slices/authSlice";
 import {
   MdEmail, MdLock, MdVisibility, MdVisibilityOff, MdArrowForward, MdShield,
   MdBeachAccess, MdHealthAndSafety, MdFamilyRestroom, MdCalendarMonth, MdCheckCircle,
-  MdEventAvailable, MdAutoAwesome,
+  MdEventAvailable, MdAutoAwesome, MdClose,
 } from "react-icons/md";
 import { FaLeaf } from "react-icons/fa";
 import CookieConsent from "../components/common/CookieConsent";
@@ -24,6 +24,8 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPwd, setShowPwd] = useState(false);
   const [focused, setFocused] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   function handleChange(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -198,7 +200,11 @@ export default function LoginPage() {
 
           {/* form */}
           <form
-            onSubmit={(e) => { e.preventDefault(); dispatch(loginUser({ email: form.email.trim(), password: form.password.trim() })); }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!acceptedTerms || loading) return;
+              dispatch(loginUser({ email: form.email.trim(), password: form.password.trim() }));
+            }}
             className="flex flex-col gap-3"
           >
             <div>
@@ -267,11 +273,35 @@ export default function LoginPage() {
               )}
             </AnimatePresence>
 
+            <div className="flex items-start gap-2.5">
+              <input
+                id="accept-terms"
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 h-4 w-4 flex-shrink-0 cursor-pointer rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500/30"
+              />
+              <label htmlFor="accept-terms" className="text-xs leading-5 text-gray-600">
+                I agree to the{" "}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setShowTerms(true);
+                  }}
+                  className="font-semibold text-sky-500 hover:text-blue-700 hover:underline focus:outline-none focus:underline"
+                >
+                  Terms &amp; Conditions
+                </button>
+              </label>
+            </div>
+
             <motion.button
-              type="submit" disabled={loading}
-              whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
-              className="w-full py-3 rounded-xl text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 relative overflow-hidden"
-              style={{ background: "linear-gradient(135deg, #1478cc 0%, #1a9ae8 60%, #20b5f5 100%)", boxShadow: "0 4px 20px rgba(26,154,232,0.4)" }}
+              type="submit" disabled={loading || !acceptedTerms}
+              whileHover={acceptedTerms && !loading ? { scale: 1.02 } : {}}
+              whileTap={acceptedTerms && !loading ? { scale: 0.98 } : {}}
+              className="w-full py-3 rounded-xl text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 relative overflow-hidden disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ background: "linear-gradient(135deg, #1478cc 0%, #1a9ae8 60%, #20b5f5 100%)", boxShadow: acceptedTerms ? "0 4px 20px rgba(26,154,232,0.4)" : "none" }}
             >
               <motion.div
                 animate={{ x: ["-100%", "200%"] }}
@@ -307,6 +337,72 @@ export default function LoginPage() {
           </div>
         </motion.div>
       </div>
+
+      <AnimatePresence>
+        {showTerms && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/55 p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowTerms(false);
+            }}
+            role="presentation"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="terms-title"
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-xl bg-white shadow-2xl"
+            >
+              <div className="sticky top-0 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-4 sm:px-6">
+                <h2 id="terms-title" className="text-lg font-bold text-gray-900">Terms &amp; Conditions</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowTerms(false)}
+                  aria-label="Close terms and conditions"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                >
+                  <MdClose className="text-xl" />
+                </button>
+              </div>
+
+              <ol className="space-y-5 px-5 py-5 text-sm leading-6 text-gray-600 sm:px-6">
+                <li>
+                  <h3 className="font-bold text-gray-900">1. Leave Management</h3>
+                  <p>By checking this box, you consent to the collection and secure storage of your employee and leave-related information for submitting, processing, approving, and tracking leave requests.</p>
+                </li>
+                <li>
+                  <h3 className="font-bold text-gray-900">2. Access &amp; Notifications</h3>
+                  <p>Your leave details may be accessed by authorized managers and HR personnel for review and approval. Email notifications may be sent regarding leave submissions, approvals, and rejections.</p>
+                </li>
+                <li>
+                  <h3 className="font-bold text-gray-900">3. Data Security</h3>
+                  <p>Your information is securely stored in the ELeave system and accessed only by authorized users based on their roles and permissions.</p>
+                </li>
+                <li>
+                  <h3 className="font-bold text-gray-900">4. Grievance &amp; Support</h3>
+                  <p>For any concerns regarding your employee information, leave records, access permissions, or data handling, you may contact your HR department or the designated ELeave system administrator.</p>
+                </li>
+              </ol>
+
+              <div className="flex justify-end border-t border-gray-100 px-5 py-4 sm:px-6">
+                <button
+                  type="button"
+                  onClick={() => setShowTerms(false)}
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                >
+                  Close
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <CookieConsent />
     </div>

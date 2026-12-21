@@ -100,14 +100,22 @@ export default function ApplyLeavePage() {
 
   useEffect(() => {
     getMyBalance().then((r) => setBalance(r.data)).catch(() => {});
-    getHolidays(new Date().getFullYear()).then((r) => setHolidays(r.data)).catch(() => {});
+    // Load the current and next year's holidays so employees can apply in advance
+    // for holidays already published by HR (for example, 1 January 2027).
+    const currentYear = new Date().getFullYear();
+    Promise.all([getHolidays(currentYear), getHolidays(currentYear + 1)])
+      .then(([current, next]) => setHolidays([...(current.data || []), ...(next.data || [])]))
+      .catch(() => {});
     getMyEmergencyOverrideToday().then((r) => setManagerOverrideEnabled(!!r.data?.enabled)).catch(() => {});
     getMySpecialCredits().then((r) => setSpecialCredits(r.data)).catch(() => {});
     // Fetch existing optional leaves to disable already-used holiday dates
-    getLeaves({ leave_type: "optional", year: new Date().getFullYear() })
-      .then((r) => {
+    Promise.all([
+      getLeaves({ leave_type: "optional", year: currentYear }),
+      getLeaves({ leave_type: "optional", year: currentYear + 1 }),
+    ])
+      .then(([current, next]) => {
         const used = new Set(
-          (r.data || [])
+          [...(current.data || []), ...(next.data || [])]
             .filter((l) => ["pending", "approved"].includes(l.status))
             .map((l) => l.start_date)
         );
@@ -627,7 +635,7 @@ export default function ApplyLeavePage() {
                   <div>
                     <p className="text-sm font-bold text-red-700">Optional Leave Limit Reached</p>
                     <p className="text-xs text-red-600 mt-0.5">
-                      You have already used {balance?.optional_total ?? 2} optional leaves for the year {new Date().getFullYear()}.
+                      You have already used {balance?.optional_total ?? 2} optional leaves for the current leave year.
                       No more optional leaves can be applied this year.
                     </p>
                   </div>
@@ -635,7 +643,7 @@ export default function ApplyLeavePage() {
               )}
               {optionalHolidays.length === 0 ? (
                 <div className="rounded-xl px-4 py-4 bg-amber-50 border border-amber-200 text-amber-700 text-sm">
-                  No optional holidays declared for {new Date().getFullYear()}. Contact HR to add optional holidays.
+                No optional holidays declared for this year or next year. Contact HR to add optional holidays.
                 </div>
               ) : (
                 <>
