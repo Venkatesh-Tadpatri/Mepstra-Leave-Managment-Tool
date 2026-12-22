@@ -16,6 +16,7 @@ import {
 } from "react-icons/md";
 import UserAvatar from "../components/common/UserAvatar";
 import { getYearOptions } from "../utils/yearOptions";
+import { casualSplit } from "../utils/casualSplit";
 
 const fadeUp = { hidden: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } };
 const stagger = { show: { transition: { staggerChildren: 0.08 } } };
@@ -535,8 +536,12 @@ export default function DashboardPage() {
     { name: "Rejected", value: myStats.rejected || 0, color: "#ef4444" },
   ] : [];
 
+  const myCasual = myStats?.balance ? casualSplit(myStats.balance) : null;
   const balances = myStats?.balance ? [
-    { label: "Casual Leave",    used: myStats.balance.casual_used,    total: myStats.balance.casual_total,    color: "#3b82f6", icon: "🌴" },
+    { label: "Casual Leave",    used: myCasual.ownUsed,               total: myCasual.ownTotal,               color: "#3b82f6", icon: "🌴" },
+    ...(myCasual.carriedTotal > 0
+      ? [{ label: "Carried Forward (Casual)", used: myCasual.carriedUsed, total: myCasual.carriedTotal, color: "#0891b2", icon: "📦" }]
+      : []),
     { label: "Sick Leave",      used: myStats.balance.sick_used,      total: myStats.balance.sick_total,      color: "#10b981", icon: "🏥" },
     { label: "Optional Leave",  used: myStats.balance.optional_used,  total: myStats.balance.optional_total,  color: "#f59e0b", icon: "⭐" },
   ] : [];

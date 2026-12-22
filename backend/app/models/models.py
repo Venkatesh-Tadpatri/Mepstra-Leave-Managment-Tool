@@ -143,6 +143,27 @@ class LeaveBalance(Base):
 
     user = relationship("User", back_populates="leave_balances")
 
+    # ── casual split: own yearly quota (used first) vs carried-forward pool ──
+    @property
+    def _casual_own_total(self) -> float:
+        return max(0.0, (self.casual_total or 0.0) - (self.casual_carried_forward or 0.0))
+
+    @property
+    def casual_own_total(self) -> float:
+        return self._casual_own_total
+
+    @property
+    def casual_own_used(self) -> float:
+        return min(self.casual_used or 0.0, self._casual_own_total)
+
+    @property
+    def carried_total(self) -> float:
+        return self.casual_carried_forward or 0.0
+
+    @property
+    def carried_used(self) -> float:
+        return min(self.carried_total, max(0.0, (self.casual_used or 0.0) - self._casual_own_total))
+
 
 class LeaveRequest(Base):
     __tablename__ = "leave_requests"

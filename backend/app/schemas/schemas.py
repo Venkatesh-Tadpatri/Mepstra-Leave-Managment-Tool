@@ -165,6 +165,12 @@ class LeaveBalanceResponse(BaseModel):
     special_used: float
     lop_total: float
     lop_used: float
+    # Casual split (casual_total/casual_used above are own quota + carried pool)
+    casual_carried_forward: float = 0.0
+    casual_own_total: float = 0.0
+    casual_own_used: float = 0.0
+    carried_total: float = 0.0
+    carried_used: float = 0.0
 
     model_config = {"from_attributes": True}
 

@@ -9,3 +9,10 @@ export function getYearOptions({ descending = false, extra = [] } = {}) {
   const years = [...set].sort((a, b) => a - b);
   return descending ? years.reverse() : years;
 }
+
+// Years an employee can view balance / apply for: the current year, plus next
+// year only during December (year-end planning).
+export function getApplyYearOptions(today = new Date()) {
+  const y = today.getFullYear();
+  return today.getMonth() === 11 ? [y, y + 1] : [y];
+}

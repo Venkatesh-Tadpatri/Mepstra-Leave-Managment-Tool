@@ -8,6 +8,7 @@ import { MdAdd, MdFilterList, MdClose, MdEventNote, MdBeachAccess, MdLocalHospit
 import { format, parseISO } from "date-fns";
 import toast from "react-hot-toast";
 import { getYearOptions } from "../utils/yearOptions";
+import { casualSplit } from "../utils/casualSplit";
 
 const LEAVE_COLORS = {
   casual:    { bg: "bg-blue-100",   text: "text-blue-700",   dot: "#3b82f6" },
@@ -168,9 +169,17 @@ export default function LeavesPage() {
       {/* Balance cards */}
       {balance && (
         <motion.div variants={fadeUp} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {BALANCE_CARDS.map((b) => {
-            const used  = appliedByType[b.key] ?? (balance[`${b.key}_used`] || 0);
-            const total = balance[`${b.key}_total`] || 0;
+          {BALANCE_CARDS.flatMap((b) => {
+            // Casual: own yearly quota card + separate carried-forward card (own quota used first)
+            if (b.key !== "casual") return [b];
+            const cs = casualSplit(balance, appliedByType.casual ?? balance.casual_used);
+            const own = { ...b, used: cs.ownUsed, total: cs.ownTotal };
+            return cs.carriedTotal > 0
+              ? [own, { key: "carried", label: "Carried Forward Casual", icon: MdBeachAccess, color: "#0891b2", bg: "from-cyan-50 to-cyan-100", used: cs.carriedUsed, total: cs.carriedTotal }]
+              : [own];
+          }).map((b) => {
+            const used  = b.used ?? appliedByType[b.key] ?? (balance[`${b.key}_used`] || 0);
+            const total = b.total ?? (balance[`${b.key}_total`] || 0);
             const avail = Math.max(0, total - used);
             const pct   = total > 0 ? Math.min((used / total) * 100, 100) : 0;
             const Icon  = b.icon;

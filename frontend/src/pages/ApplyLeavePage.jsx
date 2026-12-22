@@ -6,6 +6,8 @@ import toast from "react-hot-toast";
 import { applyLeave, getMyBalance, getHolidays, getMyEmergencyOverrideToday, submitWFH, getMySpecialCredits, getLeaves } from "../services/api";
 import { format, differenceInCalendarDays } from "date-fns";
 import { MdCalendarMonth, MdInfo, MdArrowBack, MdSend, MdWarning } from "react-icons/md";
+import { getApplyYearOptions } from "../utils/yearOptions";
+import { casualSplit } from "../utils/casualSplit";
 
 const REQUEST_TYPES = [
   { value: "leave", label: "Leave Request" },
@@ -78,7 +80,13 @@ export default function ApplyLeavePage() {
   const [loading, setLoading] = useState(false);
   const [balance, setBalance] = useState(null);
   const [holidays, setHolidays] = useState([]);
+  // Year whose balance / holidays are shown. Next year is selectable only in December.
   const [holidayYear, setHolidayYear] = useState(new Date().getFullYear());
+  const yearOptions = getApplyYearOptions();
+  function changeYear(y) {
+    setHolidayYear(y);
+    setForm((f) => ({ ...f, start_date: "", end_date: "" }));
+  }
   const [usedOptionalDates, setUsedOptionalDates] = useState(new Set());
   const [specialCredits, setSpecialCredits] = useState([]);
   const [workingDays, setWorkingDays] = useState(0);
@@ -421,13 +429,34 @@ export default function ApplyLeavePage() {
               1
             </span>
             Request Details
+            {!isWFH && (
+              <span className="ml-auto flex items-center gap-2 text-sm font-medium text-gray-500">
+                Balance for
+                {yearOptions.length > 1 ? (
+                  <select value={holidayYear} onChange={(e) => changeYear(Number(e.target.value))}
+                    className="input-field w-24 py-1 text-sm">
+                    {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold">{holidayYear}</span>
+                )}
+              </span>
+            )}
           </h3>
 
           {balance && !isWFH && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {BALANCE_OVERVIEW.map((b) => {
-                const used = balance[`${b.key}_used`] || 0;
-                const total = balance[`${b.key}_total`] || 0;
+              {BALANCE_OVERVIEW.flatMap((b) => {
+                // Casual is split into its own yearly quota and a separate carried-forward box
+                if (b.key !== "casual") return [b];
+                const cs = casualSplit(balance);
+                const own = { ...b, used: cs.ownUsed, total: cs.ownTotal };
+                return cs.carriedTotal > 0
+                  ? [own, { key: "carried", label: "Carried Forward (Casual)", color: "#0891b2", bg: "from-cyan-50 to-cyan-100", used: cs.carriedUsed, total: cs.carriedTotal }]
+                  : [own];
+              }).map((b) => {
+                const used = b.used ?? (balance[`${b.key}_used`] || 0);
+                const total = b.total ?? (balance[`${b.key}_total`] || 0);
                 const availableDays = Math.max(0, total - used);
                 return (
                   <div key={b.key} className={`rounded-xl border border-white p-3 bg-gradient-to-br ${b.bg}`}>
@@ -620,8 +649,8 @@ export default function ApplyLeavePage() {
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-1.5">
                 <label className="block text-sm font-semibold text-gray-700">Select Optional Holiday <span className="text-red-500">*</span></label>
-                <select value={holidayYear} onChange={(e) => { setHolidayYear(Number(e.target.value)); setForm((f) => ({ ...f, start_date: "", end_date: "" })); }} className="input-field w-full sm:w-32 text-sm">
-                  {[new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year} value={year}>{year}</option>)}
+                <select value={holidayYear} onChange={(e) => changeYear(Number(e.target.value))} className="input-field w-full sm:w-32 text-sm">
+                  {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
                 </select>
               </div>
               {/* Quota exhausted banner */}
@@ -726,13 +755,17 @@ export default function ApplyLeavePage() {
                 type="date"
                 value={form.start_date}
                 min={isWFH ? undefined : minStartDate}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const val = e.target.value;
+                  // Show the balance of the year the leave starts in (balance is charged there)
+                  const y = Number(val.slice(0, 4));
+                  if (yearOptions.includes(y) && y !== holidayYear) setHolidayYear(y);
                   setForm((f) => ({
                     ...f,
-                    start_date: e.target.value,
-                    end_date: !isWeekendRequest && !isWFH && f.half_day ? e.target.value : f.end_date,
-                  }))
-                }
+                    start_date: val,
+                    end_date: !isWeekendRequest && !isWFH && f.half_day ? val : f.end_date,
+                  }));
+                }}
                 className="input-field"
                 required
               />
