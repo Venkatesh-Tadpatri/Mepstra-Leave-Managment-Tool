@@ -15,6 +15,7 @@ import {
   MdFilterList, MdCancel, MdWarning, MdAdd
 } from "react-icons/md";
 import UserAvatar from "../components/common/UserAvatar";
+import { getYearOptions } from "../utils/yearOptions";
 
 const fadeUp = { hidden: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } };
 const stagger = { show: { transition: { staggerChildren: 0.08 } } };
@@ -775,7 +776,7 @@ export default function DashboardPage() {
                     onChange={(e) => setScheduleYear(Number(e.target.value))}
                     className="input-field text-sm flex-1 min-w-[5rem] sm:flex-none sm:w-24"
                   >
-                    {[2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
+                    {getYearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </>
               )}
@@ -947,10 +948,7 @@ export default function DashboardPage() {
                 <select value={leaveFilter.year}
                   onChange={(e) => setLeaveFilter({ ...leaveFilter, year: Number(e.target.value) })}
                   className="input-field flex-1 min-w-[5rem] sm:flex-none sm:w-24 text-sm">
-                  {Array.from(
-                    { length: 4 },
-                    (_, index) => new Date().getFullYear() - 2 + index
-                  ).map((y) => <option key={y} value={y}>{y}</option>)}
+                  {getYearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
                 </select>
                 {(leaveFilter.status || leaveFilter.leave_type) && (
                   <button

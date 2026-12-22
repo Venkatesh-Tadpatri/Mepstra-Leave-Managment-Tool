@@ -147,7 +147,8 @@ def get_leaves(
     if status:
         q = q.filter(LeaveRequest.status == status)
     if year:
-        q = q.filter(LeaveRequest.start_date.between(date(year, 1, 1), date(year, 12, 31)))
+        # Include any leave that overlaps the year (e.g. 21 Dec 2026 - 01 Jan 2027 shows in both)
+        q = q.filter(LeaveRequest.start_date <= date(year, 12, 31), LeaveRequest.end_date >= date(year, 1, 1))
     if leave_type:
         q = q.filter(LeaveRequest.leave_type == leave_type)
 

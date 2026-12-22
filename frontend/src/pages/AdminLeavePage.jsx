@@ -9,6 +9,7 @@ import {
   MdEventNote, MdPeople, MdCalendarMonth, MdBarChart, MdClose, MdArrowForward,
   MdAdminPanelSettings, MdGroup, MdPrint, MdCheckCircle, MdCancel
 } from "react-icons/md";
+import { getYearOptions } from "../utils/yearOptions";
 
 const TEAM_ROLES = ["manager", "team_lead"];
 
@@ -280,8 +281,7 @@ export default function AdminLeavePage() {
 
   const displayTotal = month === 0 ? filteredYearTotal : filteredEmployees.reduce((s, e) => s + e.count, 0);
 
-  const yearOptions = [];
-  for (let y = currentYear; y >= currentYear - 3; y--) yearOptions.push(y);
+  const yearOptions = getYearOptions({ descending: true });
 
   const activeFilters = [deptFilter, roleFilter, buFilter].filter(Boolean).length;
 

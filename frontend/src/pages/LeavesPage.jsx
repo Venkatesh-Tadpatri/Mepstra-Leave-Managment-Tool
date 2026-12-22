@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { MdAdd, MdFilterList, MdClose, MdEventNote, MdBeachAccess, MdLocalHospital, MdStar, MdWarning, MdCancel } from "react-icons/md";
 import { format, parseISO } from "date-fns";
 import toast from "react-hot-toast";
+import { getYearOptions } from "../utils/yearOptions";
 
 const LEAVE_COLORS = {
   casual:    { bg: "bg-blue-100",   text: "text-blue-700",   dot: "#3b82f6" },
@@ -140,11 +141,13 @@ export default function LeavesPage() {
     const byType = {};
     for (const leave of yearLeaves) {
       if (["rejected", "cancelled"].includes(leave.status)) continue;
+      // Balance is charged to the year the leave starts; cross-year leaves are listed in both years but counted once.
+      if (String(leave.start_date || "").slice(0, 4) !== String(filter.year)) continue;
       const key = leave.leave_type;
       byType[key] = (byType[key] || 0) + Number(leave.total_days || 0);
     }
     return byType;
-  }, [yearLeaves]);
+  }, [yearLeaves, filter.year]);
 
   return (
     <motion.div initial="hidden" animate="show" variants={stagger} className="space-y-6">
@@ -224,9 +227,9 @@ export default function LeavesPage() {
           <option value="special">Special</option>
           <option value="lop">Leave Without Pay</option>
         </select>
-        <select value={filter.year} onChange={(e) => setFilter({ ...filter, year: e.target.value })}
+        <select value={filter.year} onChange={(e) => setFilter({ ...filter, year: Number(e.target.value) })}
           className="input-field flex-1 min-w-[5rem] sm:flex-none sm:w-28 text-sm">
-          {[2024, 2025, 2026].map((y) => <option key={y} value={y}>{y}</option>)}
+          {getYearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
         <AnimatePresence>
           {(filter.status || filter.leave_type) && (

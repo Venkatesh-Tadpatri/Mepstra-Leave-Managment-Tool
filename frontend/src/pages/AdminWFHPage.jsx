@@ -6,6 +6,7 @@ import { getWFHReport } from "../services/api";
 import toast from "react-hot-toast";
 import UserAvatar from "../components/common/UserAvatar";
 import { MdHomeWork, MdPeople, MdCalendarMonth, MdBarChart, MdClose, MdArrowForward } from "react-icons/md";
+import { getYearOptions } from "../utils/yearOptions";
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const MONTH_FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -174,8 +175,7 @@ export default function AdminWFHPage() {
 
   const displayTotal = month === 0 ? filteredYearTotal : filteredEmployees.reduce((s, e) => s + e.count, 0);
 
-  const yearOptions = [];
-  for (let y = currentYear; y >= currentYear - 3; y--) yearOptions.push(y);
+  const yearOptions = getYearOptions({ descending: true });
 
   return (
     <motion.div initial="hidden" animate="show" variants={stagger} className="space-y-5">

@@ -5,6 +5,7 @@ import { getWeekendWorkReport } from "../services/api";
 import toast from "react-hot-toast";
 import UserAvatar from "../components/common/UserAvatar";
 import { MdClose, MdWeekend, MdPeople, MdWork, MdFilterList, MdCalendarMonth, MdPrint } from "react-icons/md";
+import { getYearOptions } from "../utils/yearOptions";
 
 const ROLE_LABELS = {
   employee: "Employee", team_lead: "Team Lead", manager: "Manager",
@@ -140,7 +141,7 @@ function DetailModal({ emp, onClose }) {
 }
 
 function EmployeePersonalView({ data, year, setYear, loading }) {
-  const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
+  const years = getYearOptions({ descending: true });
   const emp = data?.employees?.[0];
 
   return (
@@ -223,7 +224,7 @@ export default function WeekendWorkPage() {
   const [selected, setSelected] = useState(null);
 
   const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
+  const years = getYearOptions({ descending: true });
 
   useEffect(() => {
     setLoading(true);
