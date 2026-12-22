@@ -8,6 +8,7 @@ from app.api.deps import get_current_user
 from app.models.models import User, LeaveRequest, LeaveBalance, LeaveStatus, LeaveType, Department, UserRole, BusinessUnit
 from typing import Optional
 from app.schemas.schemas import DashboardStats
+from app.services.leave_service import sync_carry_forward_for_year, sync_carry_forward
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -87,6 +88,7 @@ def get_stats(
 
     # leave type summary for current year
     year = today.year
+    sync_carry_forward_for_year(year, db)
     balances_q = db.query(LeaveBalance).filter(LeaveBalance.year == year)
     if is_manager_view:
         balances_q = balances_q.filter(LeaveBalance.user_id.in_(managed_user_ids))
@@ -290,6 +292,9 @@ def my_stats(db: Session = Depends(get_db), current_user: User = Depends(get_cur
         LeaveBalance.user_id == current_user.id,
         LeaveBalance.year == year
     ).first()
+    if balance and sync_carry_forward(balance, db):
+        db.commit()
+        db.refresh(balance)
 
     leaves = db.query(LeaveRequest).filter(
         LeaveRequest.user_id == current_user.id,
@@ -318,6 +323,7 @@ def employee_leave_report(
         raise HTTPException(status_code=403, detail="Not authorized")
 
     y = year or date.today().year
+    sync_carry_forward_for_year(y, db)
     rows = (
         db.query(User, Department, LeaveBalance)
         .outerjoin(Department, User.department_id == Department.id)

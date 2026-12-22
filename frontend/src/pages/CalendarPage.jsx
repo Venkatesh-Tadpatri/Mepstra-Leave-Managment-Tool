@@ -81,12 +81,44 @@ export default function CalendarPage() {
   const isTeamView = ["manager", "hr"].includes(user?.role);
   const isAdminView = ["admin", "main_manager"].includes(user?.role);
 
+  // Years covered by the visible calendar range (a month grid can span Dec–Jan),
+  // so leaves and holidays are fetched for whatever year the user navigates to.
+  const [visibleYears, setVisibleYears] = useState([new Date().getFullYear()]);
+  const [titleYear, setTitleYear] = useState(new Date().getFullYear());
+  const yearsKey = visibleYears.join(",");
+
+  function handleDatesSet(info) {
+    // currentStart is the 1st of the displayed month (or week start in week view)
+    setTitleYear(info.view.currentStart.getFullYear());
+    const first = info.start.getFullYear();
+    const last = new Date(info.end.getTime() - 1).getFullYear();
+    const years = [];
+    for (let y = first; y <= last; y++) years.push(y);
+    setVisibleYears((prev) => (prev.join(",") === years.join(",") ? prev : years));
+  }
+
   useEffect(() => {
-    const year = new Date().getFullYear();
-    const leaveFetch = isTeamView ? getTeamLeaves({ year }) : getLeaves({ year });
-    const wfhFetch = (isTeamView || isAdminView) ? getAllWFH() : getMyWFH();
-    Promise.all([leaveFetch, getHolidays(year), wfhFetch]).then(([leavesRes, holidaysRes, wfhRes]) => {
-      const leaveEvents = leavesRes.data.map((l) => ({
+    let cancelled = false;
+    const years = yearsKey.split(",").map(Number);
+    const fetchLeaves = (year) => (isTeamView ? getTeamLeaves({ year }) : getLeaves({ year }))
+      .then((r) => r.data || []).catch(() => []);
+    const fetchHolidays = (year) => getHolidays(year).then((r) => r.data || []).catch(() => []);
+    const wfhFetch = ((isTeamView || isAdminView) ? getAllWFH() : getMyWFH())
+      .then((r) => r.data || []).catch(() => []);
+
+    Promise.all([
+      Promise.all(years.map(fetchLeaves)),
+      Promise.all(years.map(fetchHolidays)),
+      wfhFetch,
+    ]).then(([leaveLists, holidayLists, wfhList]) => {
+      if (cancelled) return;
+      // A leave spanning two years is returned for both years — keep one copy.
+      const leaveMap = new Map();
+      leaveLists.flat().forEach((l) => leaveMap.set(l.id, l));
+      const holidayMap = new Map();
+      holidayLists.flat().forEach((h) => holidayMap.set(h.id, h));
+
+      const leaveEvents = [...leaveMap.values()].map((l) => ({
         id: `leave-${l.id}`,
         title: `${l.user?.full_name || "You"} - ${getLeaveDisplayType(l)}`,
         start: l.start_date,
@@ -94,20 +126,20 @@ export default function CalendarPage() {
         backgroundColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
         borderColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
         textColor: "#fff",
-        extendedProps: { type: "leave", data: l },
+        extendedProps: { type: "leave", data: l, sortRank: 1 },
       }));
 
-      const holidayEvents = holidaysRes.data.map((h) => ({
+      const holidayEvents = [...holidayMap.values()].map((h) => ({
         id: `holiday-${h.id}`,
         title: h.name,
         start: h.date,
         backgroundColor: HOLIDAY_COLORS[h.holiday_type] || "#6366f1",
         borderColor: HOLIDAY_COLORS[h.holiday_type] || "#6366f1",
         textColor: "#fff",
-        extendedProps: { type: "holiday", data: h },
+        extendedProps: { type: "holiday", data: h, sortRank: 0 },
       }));
 
-      const wfhEvents = (wfhRes.data || [])
+      const wfhEvents = wfhList
         .filter((w) => w.status === "approved")
         .map((w) => ({
           id: `wfh-${w.id}`,
@@ -117,36 +149,14 @@ export default function CalendarPage() {
           backgroundColor: WFH_COLOR,
           borderColor: WFH_COLOR,
           textColor: "#fff",
-          extendedProps: { type: "wfh", data: w },
+          extendedProps: { type: "wfh", data: w, sortRank: 2 },
         }));
 
-      setEvents([...leaveEvents, ...holidayEvents, ...wfhEvents]);
-    }).catch(() => {
-      // Fallback: load without WFH if endpoint fails
-      Promise.all([leaveFetch, getHolidays(year)]).then(([leavesRes, holidaysRes]) => {
-        const leaveEvents = leavesRes.data.map((l) => ({
-          id: `leave-${l.id}`,
-          title: `${l.user?.full_name || "You"} - ${getLeaveDisplayType(l)}`,
-          start: l.start_date,
-          end: toExclusiveEnd(l.end_date),
-          backgroundColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
-          borderColor: isWeekendWorkRequest(l) ? WEEKEND_WORK_COLOR : (STATUS_COLORS[l.status] || "#6b7280"),
-          textColor: "#fff",
-          extendedProps: { type: "leave", data: l },
-        }));
-        const holidayEvents = holidaysRes.data.map((h) => ({
-          id: `holiday-${h.id}`,
-          title: h.name,
-          start: h.date,
-          backgroundColor: HOLIDAY_COLORS[h.holiday_type] || "#6366f1",
-          borderColor: HOLIDAY_COLORS[h.holiday_type] || "#6366f1",
-          textColor: "#fff",
-          extendedProps: { type: "holiday", data: h },
-        }));
-        setEvents([...leaveEvents, ...holidayEvents]);
-      });
+      // Holidays first so they sit at the top of each day cell.
+      setEvents([...holidayEvents, ...leaveEvents, ...wfhEvents]);
     });
-  }, [isTeamView, isAdminView]);
+    return () => { cancelled = true; };
+  }, [yearsKey, isTeamView, isAdminView]);
 
   return (
     <motion.div initial="hidden" animate="show" variants={stagger} className="space-y-5">
@@ -157,7 +167,7 @@ export default function CalendarPage() {
         </div>
         <div className="flex items-center gap-2 px-4 py-2 bg-indigo-50 border border-indigo-100 rounded-xl">
           <MdCalendarMonth className="text-indigo-500" />
-          <span className="text-sm font-semibold text-indigo-700">{new Date().getFullYear()}</span>
+          <span className="text-sm font-semibold text-indigo-700">{titleYear}</span>
         </div>
       </motion.div>
 
@@ -187,6 +197,8 @@ export default function CalendarPage() {
           initialView="dayGridMonth"
           headerToolbar={{ left: "prev,next today", center: "title", right: "dayGridMonth,dayGridWeek" }}
           events={events}
+          datesSet={handleDatesSet}
+          eventOrder="sortRank,start,-duration,allDay,title"
           eventClick={(info) => setSelected(info.event.extendedProps)}
           height="auto"
           eventDisplay="block"

@@ -177,7 +177,7 @@ def update_allowed_email(
         ).first()
         if balance:
             if data.casual_leaves is not None:
-                balance.casual_total = data.casual_leaves
+                balance.casual_total = data.casual_leaves + (balance.casual_carried_forward or 0.0)
             if data.sick_leaves is not None:
                 balance.sick_total = data.sick_leaves
             if data.optional_leaves is not None:

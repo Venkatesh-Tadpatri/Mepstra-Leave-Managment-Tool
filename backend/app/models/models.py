@@ -124,7 +124,8 @@ class LeaveBalance(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     year = Column(Integer, nullable=False)
-    casual_total = Column(Float, default=12.0)
+    casual_total = Column(Float, default=12.0)   # includes casual_carried_forward
+    casual_carried_forward = Column(Float, default=0.0, nullable=False)
     casual_used = Column(Float, default=0.0)
     sick_total = Column(Float, default=6.0)
     sick_used = Column(Float, default=0.0)

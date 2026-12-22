@@ -6,7 +6,10 @@ from app.schemas.schemas import LeaveRequestCreate
 from typing import Optional
 
 # Max casual leave days that carry forward to next year
-CARRY_FORWARD_MAX_DAYS = 7
+CARRY_FORWARD_MAX_DAYS = 6
+# From this balance year on, carry-forward is kept in sync with the previous
+# year's final leftover (older years keep the value they were created with).
+CARRY_FORWARD_SYNC_FROM_YEAR = 2027
 
 WEEKEND_WORK_PREFIX = "weekend work request:"
 
@@ -83,28 +86,72 @@ def get_or_create_balance(
         LeaveBalance.year == year
     ).first()
     if not balance:
-        # Check for carry-forward from previous year
         prev_balance = db.query(LeaveBalance).filter(
             LeaveBalance.user_id == user_id,
             LeaveBalance.year == year - 1
         ).first()
-
-        carried_forward = 0.0
-        if prev_balance:
-            prev_remaining = max(0.0, prev_balance.casual_total - prev_balance.casual_used)
-            carried_forward = min(prev_remaining, float(CARRY_FORWARD_MAX_DAYS))
+        carried_forward = compute_carry_forward(prev_balance)
 
         balance = LeaveBalance(
             user_id=user_id,
             year=year,
             casual_total=casual_total + carried_forward,
+            casual_carried_forward=carried_forward,
             sick_total=sick_total,
             optional_total=optional_total,
         )
         db.add(balance)
         db.commit()
         db.refresh(balance)
+    elif sync_carry_forward(balance, db):
+        db.commit()
+        db.refresh(balance)
     return balance
+
+
+def compute_carry_forward(prev_balance: Optional[LeaveBalance]) -> float:
+    """Unused casual leave of the previous year, capped at CARRY_FORWARD_MAX_DAYS."""
+    if not prev_balance:
+        return 0.0
+    prev_remaining = max(0.0, (prev_balance.casual_total or 0.0) - (prev_balance.casual_used or 0.0))
+    return min(prev_remaining, float(CARRY_FORWARD_MAX_DAYS))
+
+
+def sync_carry_forward(balance: LeaveBalance, db: Session, prev_balance: Optional[LeaveBalance] = None) -> bool:
+    """Re-align balance's carried-forward casual days with the previous year's
+    current leftover (it changes if previous-year leaves are taken, cancelled,
+    revoked or recorded after this balance was created). Returns True if changed;
+    caller commits."""
+    if balance.year < CARRY_FORWARD_SYNC_FROM_YEAR:
+        return False
+    if prev_balance is None:
+        prev_balance = db.query(LeaveBalance).filter(
+            LeaveBalance.user_id == balance.user_id,
+            LeaveBalance.year == balance.year - 1
+        ).first()
+    new_cf = compute_carry_forward(prev_balance)
+    old_cf = balance.casual_carried_forward or 0.0
+    if abs(new_cf - old_cf) < 1e-9:
+        return False
+    balance.casual_total = (balance.casual_total or 0.0) - old_cf + new_cf
+    balance.casual_carried_forward = new_cf
+    return True
+
+
+def sync_carry_forward_for_year(year: int, db: Session) -> None:
+    """Bulk sync for reports that read LeaveBalance rows directly."""
+    if year < CARRY_FORWARD_SYNC_FROM_YEAR:
+        return
+    rows = db.query(LeaveBalance).filter(LeaveBalance.year == year).all()
+    if not rows:
+        return
+    prev = {b.user_id: b for b in db.query(LeaveBalance).filter(LeaveBalance.year == year - 1).all()}
+    changed = False
+    for b in rows:
+        if sync_carry_forward(b, db, prev_balance=prev.get(b.user_id)):
+            changed = True
+    if changed:
+        db.commit()
 
 
 def get_special_leave_available(user_id: int, year: int, balance: LeaveBalance, db: Session) -> float:

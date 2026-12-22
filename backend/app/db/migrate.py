@@ -153,6 +153,24 @@ def run_migrations():
                 ))
                 conn.commit()
 
+        # ── leave_balances.casual_carried_forward ────────────────────────
+        if not _column_exists(conn, "leave_balances", "casual_carried_forward"):
+            logger.info("Adding leave_balances.casual_carried_forward")
+            conn.execute(text(
+                "ALTER TABLE leave_balances "
+                "ADD COLUMN casual_carried_forward FLOAT NOT NULL DEFAULT 0"
+            ))
+            # Backfill: carry already baked into casual_total = total - base quota
+            # (base = employee's whitelist casual quota, else 12), only where a
+            # previous-year balance exists.
+            conn.execute(text(
+                "UPDATE leave_balances lb "
+                "JOIN leave_balances prev ON prev.user_id = lb.user_id AND prev.year = lb.year - 1 "
+                "LEFT JOIN allowed_emails ae ON ae.registered_user_id = lb.user_id "
+                "SET lb.casual_carried_forward = GREATEST(0, lb.casual_total - COALESCE(ae.casual_leaves, 12))"
+            ))
+            conn.commit()
+
         # ── leave_requests.is_retroactive ────────────────────────────────
         if not _column_exists(conn, "leave_requests", "is_retroactive"):
             logger.info("Adding leave_requests.is_retroactive")
